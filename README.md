@@ -1,0 +1,31 @@
+# Relay · Dellivery NDR rescue
+
+Python 3.11+ standard library, SQLite and a responsive web chat. No npm packages or external inference keys. Run commands from this directory.
+
+## Local demo on macOS
+
+Run `bash Start.command`. It finds the extracted pilot under Downloads and opens http://127.0.0.1:8765. Without the pack it creates four demo shipments. Keep Terminal open. Ctrl+C stops the server. Use a fresh DB filename for a fresh cohort.
+
+Alternatively run `EVENTS=/absolute/path/ndr_events.jsonl DB=demo.db python3 app.py` and open http://127.0.0.1:8080. Click **Customer ↗** to open a separate private chat. Share that capability link only with the intended tester. No external messages are sent in simulation. Local PIN checks use the loaded address directory plus demo PINs. The local timeline simulates acknowledgements.
+
+## Sandbox and evaluation
+
+1. Run `python3 tms.py` on a networked machine to provision a tenant. Keep its response private. Export TMS_KEY with the key and OPS_TOKEN with a long random secret. Use a separate tenant for evaluation.
+2. Run `DB=sandbox.db ENABLE_EVAL=1 python3 app.py`. Polling starts automatically when TMS_KEY is set. The console asks for OPS_TOKEN. Public deployments require this token. Use HTTPS.
+3. POST JSON to `/api/eval/conversations` with awb and tms_api_key. POST JSON with text to `/api/eval/conversations/{id}/messages`. Both return messages as an array of text objects. The first includes conversation_id. Writes complete synchronously or enter Review on uncertain results. Disable ENABLE_EVAL outside judging.
+4. Set SMOKE_KEY to a disposable tenant key and APP_URL to the deployed origin. Run `python3 smoke.py` to create and reschedule a test shipment, repeat confirmation and check the TMS. This changes sandbox data.
+5. Run `python3 -m unittest -v` and `python3 evaluate.py /path/to/sample_conversations.jsonl`. The replay uses Monday 21 December 2026 so both relative target days are permitted. It scores action, slot/date, address fields and requested invalid-PIN rejection. Valid-format PINs are stubbed as served. Silence is scored as the initial no_reply state. Separate tests exercise the reminder, voice and handoff. The supplied examples informed development, so this is a regression score. Test new paraphrases and Sundays separately.
+
+## Deployment
+
+Create a new public GitHub repository after unlock. With authenticated GitHub CLI in a committed checkout use `gh repo create dellivery-ndr-rescue --public --source=. --remote=origin --push`. For an extracted archive first run `git init && git add . && git commit -m "Build Relay NDR pilot"`. Never add the pack, credentials or databases. Import render.yaml as a Render Blueprint, review paid instance and disk costs, set TMS_KEY and retrieve the generated OPS_TOKEN privately. Check /health, run the smoke test and submit the origin and repo links. Use one replica and a persistent volume. Alternatively build with `docker build -t relay .` then run `docker run --rm -p 127.0.0.1:8080:8080 -v relaydata:/data -e OPS_TOKEN -e TMS_KEY -e ENABLE_EVAL=1 relay`.
+
+## Implementation and limits
+
+- tms.py spaces requests per key, follows next_page and backs off on throttling, transport faults and 5xx. The operation key derives from NDR, AWB, route and canonical body. The persisted outbox supports manual retry after failure or restart. The service assumes a standard items/data/events/results/ndrs envelope and boolean serviceable or is_serviceable. Confirm against the live tenant before submission.
+- agent.py extracts explicit fields and requires confirmation. intents.py uses local character n-gram nearest neighbours for ambiguous intents. Classifier guesses can only prompt or escalate. No LLM receives data. brands.json overrides tone, languages and allowed actions at startup. Dynamic script selection uses the shipment preference until a language is detected. Free-form address parsing is limited. Cross-city edits require desk review.
+- One reminder after REMINDER_SECONDS (1800 default), then human assignment after the same delay. Voice replaces the reminder only for polled events with explicit voice_consent=true, a phone, VOICE=1 and TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM. The sample pack lacks consent. Use only authorized test numbers. The one-way English call directs customers back to chat. No provider status callbacks.
+- Contacted counts created chats with an opening message. Resolved counts accepted changes including RTO. Rescue proxy is accepted non-RTO changes / contacted. Median uses creation to acceptance. Estimated cost divides outbound chat messages × CHAT_INR (0.30) plus accepted voice submissions × VOICE_INR (3) by proxy rescues. Replace assumptions with invoices. Staff cost, hosting and final delivery outcomes are excluded. Keep demo and live databases separate.
+- Private transcripts and tenant keys are stored in the SQLite file with restricted file permissions. Use encrypted storage, short retention and isolated sandbox keys. HTTP logging is disabled. Chat links are bearer capabilities. Add identity checks, expiring links, enterprise roles, ingress throttling and managed secret encryption before real customer use. Human operators remain responsible for safe wording. The pilot provides web chat and does not distribute links over WhatsApp. A production messaging gateway is outside this demo.
+
+See docs/discovery.md and docs/walkthrough.md.

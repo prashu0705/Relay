@@ -1,0 +1,148 @@
+import os, io, json, datetime, unittest, uuid, concurrent.futures
+
+os.environ.update(DB=":memory:", ENABLE_EVAL="1", REMINDER_SECONDS="0")
+from unittest.mock import patch
+import app, agent, tms
+from email.message import Message
+from urllib.error import HTTPError
+
+
+def fresh(**kw):
+    return (
+        dict(
+            awb=uuid.uuid4().hex,
+            ndr_id=uuid.uuid4().hex,
+            reason_code="CUSTOMER_NOT_REACHABLE",
+            city="Mumbai",
+            brand="Wakefit",
+        )
+        | kw
+    )
+
+
+def post(path, data):
+    h = object.__new__(app.Handler)
+    h.command = "POST"
+    h.path = path
+    h.headers = Message()
+    h.headers["Content-Type"] = "application/json"
+    raw = json.dumps(data).encode()
+    h.headers["Content-Length"] = str(len(raw))
+    h.rfile = io.BytesIO(raw)
+    h.send = lambda obj, status=200: obj
+    return h.route()
+
+
+class Test(unittest.TestCase):
+    def test_lost_response(self):
+        e = fresh()
+        seen = set()
+        attempts = []
+
+        def transport(req, **kw):
+            if not req.data:
+                return io.BytesIO(json.dumps({"items": [e]}).encode())
+            key = req.headers["Idempotency-key"]
+            attempts.append(key)
+            if key not in seen:
+                seen.add(key)
+                raise TimeoutError()
+            return io.BytesIO(b"{}")
+
+        with patch("urllib.request.urlopen", transport), patch("time.sleep"), patch(
+            "agent.today", return_value=datetime.date(2026, 12, 21)
+        ):
+            route = "/api/eval/conversations"
+            r = post(route, dict(awb=e["awb"], tms_api_key="test"))
+            self.assertTrue(r["messages"][0]["text"])
+            path = route + "/" + r["conversation_id"] + "/messages"
+            post(path, dict(text="kal shaam"))
+            self.assertFalse(attempts)
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                replies = list(
+                    pool.map(lambda _: post(path, dict(text="haan")), range(2))
+                )
+            self.assertEqual(sum(bool(x["messages"]) for x in replies), 1)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(attempts), 2)
+
+    def test_stop(self):
+        c = app.create(fresh(customer={"phone": "fake"}), "test")
+        with patch("tms.write") as w:
+            self.assertTrue(app.message(c["id"], "STOP"))
+            self.assertFalse(app.message(c["id"], "hello"))
+            self.assertFalse(
+                app.create(fresh(customer={"phone": "fake"}), "test")["messages"]
+            )
+            w.assert_called_once()
+
+    def test_reminder(self):
+        i = app.create(fresh())["id"]
+        for _ in range(4):
+            app.tick(i)
+        self.assertEqual(len(app.get(i)["messages"]), 2)
+        self.assertEqual(app.get(i)["state"], "Human")
+
+    def test_voice(self):
+        i = app.create(fresh(customer={"phone": "dummy"}, voice_consent=True), "voice")[
+            "id"
+        ]
+        with patch.dict(os.environ, VOICE="1", TWILIO_SID="sid"), patch(
+            "app.voice"
+        ) as call:
+            for _ in range(3):
+                app.tick(i)
+            call.assert_called_once()
+            self.assertEqual(len(app.get(i)["messages"]), 1)
+
+    def test_takeover(self):
+        i = app.create(fresh())["id"]
+        app.operator(i, "take", "")
+        self.assertFalse(app.message(i, "cancel"))
+        app.operator(i, "send", "Hello")
+        app.operator(i, "release", "")
+        self.assertTrue(app.message(i, "upi link"))
+
+    def test_sunday(self):
+        c, _ = agent.start(fresh())
+        for t in ["tomorrow evening", "in 3 days morning", "2026-12-31 morning", "yes"]:
+            _, p = agent.turn(c, t, None, datetime.date(2026, 12, 26))
+            if t == "in 3 days morning":
+                self.assertEqual(c["pending"]["date"], "2026-12-29")
+            else:
+                self.assertIsNone(p)
+
+    def test_pin(self):
+        c, _ = agent.start(fresh(reason_code="ADDRESS_ISSUE"))
+        agent.turn(c, "Flat 21, near tower, 400013", lambda p: False)
+        self.assertIsNone(c["pending"])
+        agent.turn(c, "400021", lambda p: True)
+        self.assertEqual(c["pending"]["landmark"], "tower")
+
+    def test_pages(self):
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=[
+                HTTPError("", 429, "", {"Retry-After": "3"}, None),
+                HTTPError("", 500, "", {}, None),
+                io.BytesIO(b'{"data":[1],"next_page":2}'),
+                io.BytesIO(b'{"data":[2],"next_page":null}'),
+            ],
+        ), patch("time.sleep") as sleep:
+            self.assertEqual(list(tms.events("pages")), [1, 2])
+            self.assertGreaterEqual(sleep.call_args_list[1].args[0], 3)
+
+    def test_review(self):
+        i = app.create(fresh(), "key")["id"]
+        with patch("tms.write", side_effect=[TimeoutError(), {}]) as w:
+            app.message(i, "cancel")
+            app.message(i, "yes")
+            self.assertEqual(app.get(i)["state"], "Review")
+            app.operator(i, "retry", "")
+            self.assertEqual(w.call_args_list[0], w.call_args_list[1])
+            self.assertEqual(app.get(i)["state"], "Resolved")
+
+    def test_policy(self):
+        c, _ = agent.start(fresh(brand="ExampleRestricted"))
+        agent.turn(c, "online payment", None)
+        self.assertEqual(c["state"], "Human")

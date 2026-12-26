@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: relay-ndr-rescue
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: relay-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: OPS_TOKEN
+        generateValue: true
+      - key: TMS_KEY
+        sync: false
+      - key: ENABLE_EVAL
+        value: "1"

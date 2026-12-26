@@ -1,0 +1,5 @@
+{
+ "default":{"languages":["en","hi","hinglish","ta"],"actions":["reattempt","address_update","prepaid","rto"],"tone":"warm"},
+ "Wakefit":{"tone":"formal"},
+ "ExampleRestricted":{"actions":["reattempt","rto"],"languages":["en","hi"]}
+}

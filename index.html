@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay · Delivery rescue</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192f32;background:#f4f6f5;font:14px system-ui}header,.line,form{display:flex;align-items:center;gap:12px}header{background:#112f31;color:white;padding:17px 4%;font-size:20px;letter-spacing:-.5px}header span{color:#bdd1ce;font-size:14px;border-left:1px solid #567171;padding-left:15px}.logo{background:#c8fa75;color:#153638;padding:1px 8px;border-radius:9px;font-size:24px}main{width:93%;max-width:1560px;margin:24px auto}.line{justify-content:space-between;flex-wrap:wrap}h1{font-size:26px;letter-spacing:-1px;margin:0}h2{font-size:16px;margin:0}small,.muted{color:#657779;font-size:12px}#stats{display:grid;grid-template-columns:repeat(5,1fr);margin:18px 0;gap:12px}article,section{background:white;border:1px solid #dfe6e4;border-radius:15px;overflow:hidden}article{padding:16px 20px;color:#536967;font-weight:500}article b{display:block;font-size:27px;color:#153738;margin-top:6px;letter-spacing:-1px}article:nth-child(3){background:#d9f8c2}#grid{display:grid;grid-template-columns:31% 43% 1fr;gap:14px;height:calc(100vh - 285px);min-height:510px}section{display:flex;flex-direction:column}.pad,form{padding:16px}.tools{display:flex;gap:6px;margin-top:13px}input,select,button,a{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid #d6e1df;background:white;color:inherit;min-width:0}button,a{cursor:pointer;font-weight:600;text-decoration:none;font-size:13px}input{flex:1;width:100%}button:hover,a:hover{background:#e8f6ea}form button,.dark{background:#145d53;color:white;border:none}form button:hover,.dark:hover{background:#20796c}.scroll{overflow:auto;flex:1}.row{width:100%;text-align:left;border:none;border-top:1px solid #edf0ef;border-radius:0;padding:15px 16px;display:block}.row.active{background:#e4f4ef;box-shadow:inset 4px 0 #15846d}.row div+div{margin-top:7px;font-weight:400}.pill{display:inline-block;border-radius:20px;font-size:11px;padding:4px 9px;color:#755013;background:#fff0ce}.Resolved,.Active,.live{background:#daf6e5;color:#13634e}.Human,.Review,.Stopped{background:#ffe2db;color:#942f28}#thread{padding:18px;background-color:#eff2e9;background-image:radial-gradient(#dce5d9 1px,transparent 1px);background-size:15px 15px}.bubble{width:fit-content;max-width:85%;background:white;margin:8px 0 15px;padding:11px 14px;line-height:1.5;border-radius:3px 15px 15px;box-shadow:0 1px 2px #183e3515;overflow-wrap:anywhere}.bubble.mine{background:#d4f8c7;margin-left:auto;border-radius:15px 3px 15px 15px}.bubble small{display:block;text-align:right;margin-top:6px;font-size:10px}.event{border-left:1px solid #d8e5df;padding:0 0 22px 15px;font-size:13px}.event:before{content:'';display:inline-block;width:8px;height:8px;background:#258d77;border-radius:50%;margin-left:-20px;margin-right:12px}.event small{display:block;margin-top:4px}#error{color:#a02b14}#actions{display:flex;gap:6px;flex-wrap:wrap}.customer header,.customer #dash,.customer aside,.customer #queue,.customer #actions{display:none}.customer main{max-width:540px;margin:0 auto;width:100%}.customer #grid{display:block;height:100dvh}.customer #conversation{height:100%;border-radius:0}.customer #head{background:#075e54;color:white}.customer #head small{color:white}.customer #thread{background-color:#ece7dd}
+@media(max-width:950px){#grid{grid-template-columns:40% 1fr;height:auto}section{height:590px}aside{grid-column:1/-1}#stats{grid-template-columns:repeat(3,1fr)}}@media(max-width:650px){#grid{display:block}section{margin-bottom:10px}#queue{height:320px}#stats{grid-template-columns:1fr 1fr}article{padding:10px}header span{display:none}}
+</style>
+<header><b class="logo">↗</b><b>Relay</b><span>Dellivery &nbsp; / &nbsp; Last-mile operations</span></header>
+<main><div id="dash"><div class="line"><h1>Delivery rescue</h1><span class="pill live" id="status">Connecting…</span></div><div id="stats"></div></div><div id="error" role="alert"></div>
+<div id="grid"><section id="queue"><div class="pad"><div class="line"><h2>Shipment queue</h2><small id="count"></small></div>
+<div class="tools"><input id="query" placeholder="Search AWB, city, brand" aria-label="Search"><select id="filter" aria-label="Status"><option value="">All states</option><option>Waiting</option><option>Active</option><option>Confirm</option><option>Human</option><option>Resolved</option><option>Review</option><option>Stopped</option><option>Closed</option></select></div></div><div class="scroll" id="rows"></div></section>
+<section id="conversation"><div class="line pad" id="head"><div id="label"></div><div id="actions"></div></div><div class="scroll" id="thread"></div>
+<form><input required maxlength="1200" id="body" autocomplete="off" placeholder="Write a message…" aria-label="Message"><button>Send ➤</button></form></section>
+<aside class="scroll"><section class="pad"><h2>Shipment details</h2><div id="details"></div><h2>Event timeline</h2><br><div id="events"></div></section></aside></div></main>
+<script>
+const $=id=>document.getElementById(id),customer=location.pathname=='/chat',esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),clock=v=>new Date(v*1000).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}),reason=r=>esc(r.reason).replaceAll('_',' ').toLowerCase()
+let id=location.hash.slice(1),data=[],version=0,token=sessionStorage.ops||'',busy=false
+if(customer)document.body.className='customer'
+async function api(path,payload){
+ const r=await fetch(path,{method:payload?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)})
+ if(r.status===401){token=prompt('Operations access token')||'';if(token){sessionStorage.ops=token;return api(path,payload)}throw Error('Access required')}
+ if(!r.ok)throw Error('Request failed. Check the case status or connection.')
+ return r.json()
+}
+function queue(){
+ const rows=data.filter(r=>(!$('filter').value||r.state===$('filter').value)&&[r.awb,r.brand,r.city,r.reason].join(' ').toLowerCase().includes($('query').value.toLowerCase()))
+ $('count').textContent=rows.length+' matches'
+ if(!rows.some(r=>r.id===id))id=rows[0]?.id
+ $('rows').innerHTML=rows.map(r=>'<button class="row '+(r.id===id?'active':'')+'" onclick="pick(\''+r.id+'\')"><div class="line">'+esc(r.brand)+' <span class="pill '+r.state+'">'+r.state+'</span></div><div>'+reason(r)+'</div><div class="line"><small>'+esc(r.awb)+'</small><small>'+esc(r.city)+' · '+esc(r.lang)+'</small></div></button>').join('')||'<p class="pad">No matching shipments</p>'
+}
+function pick(i){id=i;$('body').value='';queue();refresh()}
+$('filter').onchange=$('query').oninput=()=>{queue();refresh()}
+async function refresh(){
+ let v=++version
+ try{
+ if(!customer){
+ const d=await api('/ops');if(v!==version)return
+ $('stats').innerHTML=Object.entries(d.metrics).map(([k,n])=>'<article>'+k+'<b>'+esc(n)+'</b></article>').join('')
+ $('status').textContent='● '+(d.rows.some(x=>x.live)?'TMS connected':'Local simulation')+' · '+d.rows.length+' shipments'
+ if(JSON.stringify(data)!==JSON.stringify(d.rows)){data=d.rows;queue()}
+ }
+ $('conversation').style.visibility=id?'visible':'hidden'
+ if(!id){$('events').innerHTML=$('details').innerHTML='';return}
+ const d=await api((customer?'/chat/':'/ops/')+id);if(v!==version)return
+ const r=customer?d:data.find(x=>x.id===id)
+ $('label').innerHTML='<h2>'+esc(r.brand)+' · '+(customer?'Delivery support':esc(r.lang))+'</h2><small>'+esc(customer?'Dellivery':r.awb)+' · '+esc(r.state)+'</small>'
+ const human=r.state==='Human',closed=['Stopped','Closed','Resolved','Review'].includes(r.state)
+ document.querySelector('form').style.display=(!closed&&(customer||human))?'flex':'none'
+ if(!customer){
+ $('actions').innerHTML='<a target="_blank" href="/chat#'+id+'">Customer ↗</a>'+(r.retry?'<button onclick="op(\'retry\')">Retry write</button>':closed?'':'<button class="dark" onclick="op(\''+(human?'release':'take')+'\')">'+(human?'Resume bot':'Take over')+'</button>')
+ $('details').innerHTML='<p>'+esc(r.city)+' · '+(r.live?'Sandbox':'Simulated')+'</p><p>'+reason(r)+'</p><p class="muted">'+esc(d.attempt||'')+'</p><p class="pill">'+esc(r.action)+'</p><hr style="border:1px solid #eee;margin:16px 0">'
+ $('events').innerHTML=d.history.map(x=>'<div class="event">'+esc(x.event)+'<small>'+clock(x.at)+'</small></div>').join('')
+ }
+ const html=d.messages.map(m=>'<div class="bubble '+((m.role==='customer')===customer?'mine':'')+'">'+esc(m.text)+'<small>'+m.role+' · '+clock(m.at)+'</small></div>').join('')
+ if($('thread').dataset.last!==html){$('thread').innerHTML=html;$('thread').dataset.last=html;$('thread').scrollTop=1e8}
+ }catch(e){$('error').textContent=e.message}
+}
+async function op(action){
+ if(busy)return
+ busy=true;$('error').textContent=''
+ try{await api(customer?'/chat/'+id+'/messages':'/ops/'+id,{op:action,text:$('body').value});$('body').value='';await refresh()}catch(e){$('error').textContent=e.message}finally{busy=false}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();op('send')}
+refresh();setInterval(()=>{if(!busy&&!document.hidden)refresh()},4000)
+</script></html>

@@ -169,3 +169,28 @@ class Test(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.voice_demo()
             call.assert_called_once()
+
+    def test_trial_template_and_custom_reminder(self):
+        from urllib.parse import parse_qs
+
+        with patch.dict(
+            os.environ,
+            TWILIO_SID="test",
+            TWILIO_TOKEN="fake",
+            TWILIO_FROM="+12025550111",
+            VOICE_CUSTOM_DEMO="0",
+        ), patch("urllib.request.urlopen") as send:
+            for ndr in ["demo-voice", "normal"]:
+                app.voice({"ndr": ndr, "phone": "+12025550112"})
+                body = parse_qs(send.call_args.args[0].data.decode())
+                if ndr == "demo-voice":
+                    self.assertEqual(
+                        body["Url"],
+                        [
+                            "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech"
+                        ],
+                    )
+                    self.assertNotIn("Twiml", body)
+                else:
+                    self.assertIn("delivery chat", body["Twiml"][0])
+                    self.assertNotIn("Url", body)

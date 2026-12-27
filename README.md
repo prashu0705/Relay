@@ -35,3 +35,5 @@ Alternatively build with `docker build -t relay .` then run `docker run --rm -p 
 - Private transcripts and tenant keys are stored in the SQLite file with restricted file permissions. Use encrypted storage, short retention and isolated sandbox keys. HTTP logging is disabled. Chat links are bearer capabilities. Add identity checks, expiring links, enterprise roles, ingress throttling and managed secret encryption before real customer use. Human operators remain responsible for safe wording. The pilot provides web chat and does not distribute links over WhatsApp. A production messaging gateway is outside this demo.
 
 See docs/discovery.md and docs/walkthrough.md.
+
+The desk trial button uses Twilio’s sample text-to-speech template to test connectivity. Set VOICE_CUSTOM_DEMO=1 for the custom delivery script where supported. Ordinary consented reminders retain the delivery script.

@@ -206,15 +206,20 @@ def voice(c):
         number = "+91" + number
     if not re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
         raise ValueError("Invalid number")
-    sid = env("TWILIO_SID")
-    auth = base64.b64encode((sid + ":" + os.environ["TWILIO_TOKEN"]).encode()).decode()
-    data = urllib.parse.urlencode(
-        dict(
-            To=number,
-            From=os.environ["TWILIO_FROM"],
-            Twiml="<Response><Say>Please check your delivery chat to arrange a new delivery. Thank you.</Say></Response>",
+    sid = env("TWILIO_SID").strip()
+    auth = base64.b64encode(
+        (sid + ":" + os.environ["TWILIO_TOKEN"].strip()).encode()
+    ).decode()
+    fields = {"To": number, "From": os.environ["TWILIO_FROM"].strip()}
+    if c.get("ndr") == "demo-voice" and env("VOICE_CUSTOM_DEMO") != "1":
+        fields["Url"] = (
+            "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech"
         )
-    ).encode()
+    else:
+        fields["Twiml"] = (
+            "<Response><Say>Please check your delivery chat to arrange a new delivery. Thank you.</Say></Response>"
+        )
+    data = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(
         "https://api.twilio.com/2010-04-01/Accounts/" + sid + "/Calls.json",
         data,
@@ -245,7 +250,10 @@ def tick(i):
                         code = int(json.load(exc)["code"])
                     except Exception:
                         code = exc.code
-                    log(c, f"Twilio rejected call · {code}")
+                    log(
+                        c,
+                        f"Twilio rejected call · HTTP {exc.code} · provider code {code}",
+                    )
                 except Exception:
                     log(c, "Voice attempt uncertain")
             else:

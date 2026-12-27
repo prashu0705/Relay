@@ -17,25 +17,38 @@ create table if not exists blocked(contact text primary key);
 create table if not exists pins(pin text primary key);
 """
 )
+# Serialize statement execution and cursor consumption on the shared connection.
+# Never hold this lock during external requests.
+db_lock = threading.RLock()
+
+
+def sql(*args):
+    with db_lock:
+        return db.execute(*args).fetchall()
+
+
+def one(*args):
+    rows = sql(*args)
+    return rows[0] if rows else None
+
+
 locks = defaultdict(threading.RLock)
 create_lock = threading.Lock()
 
 
 def get(i):
-    row = db.execute("select data from cases where id=?", (i,)).fetchone()
+    row = one("select data from cases where id=?", (i,))
     if not row:
         raise KeyError()
     return json.loads(row[0])
 
 
 def allcases():
-    return [
-        json.loads(r[0]) for r in db.execute("select data from cases order by rowid")
-    ]
+    return [json.loads(r[0]) for r in sql("select data from cases order by rowid")]
 
 
 def save(c):
-    db.execute(
+    sql(
         "update cases set data=? where id=?",
         (json.dumps(c, ensure_ascii=False), c["id"]),
     )
@@ -52,15 +65,13 @@ def chat(c, role, text):
 
 
 def blocked(c):
-    return bool(
-        db.execute("select 1 from blocked where contact=?", (c["contact"],)).fetchone()
-    )
+    return bool(sql("select 1 from blocked where contact=?", (c["contact"],))[:1])
 
 
 def create(e, key="", evaluation=False):
     ref = hashlib.sha256((key + "|" + e["ndr_id"]).encode()).hexdigest()
     with create_lock:
-        row = db.execute("select id from cases where ref=?", (ref,)).fetchone()
+        row = one("select id from cases where ref=?", (ref,))
         if row:
             return get(row[0])
         c, msg = agent.start(e)
@@ -91,7 +102,7 @@ def create(e, key="", evaluation=False):
             c.update(state="Stopped", action="opt_out")
         else:
             chat(c, "agent", msg)
-        db.execute("insert into cases values(?,?,?)", (c["id"], ref, json.dumps(c)))
+        sql("insert into cases values(?,?,?)", (c["id"], ref, json.dumps(c)))
         return c
 
 
@@ -131,7 +142,7 @@ def service(c, pin):
     if c["key"]:
         ok = tms.served(c["key"], pin)
     else:
-        ok = bool(db.execute("select 1 from pins where pin=?", (pin,)).fetchone())
+        ok = bool(sql("select 1 from pins where pin=?", (pin,))[:1])
     log(c, "PIN served" if ok else "PIN unavailable")
     return ok
 
@@ -150,7 +161,7 @@ def message(i, text):
             reply, p = agent.tr(c, "human"), None
         if p:
             if p["action"] == "opt_out":
-                db.execute("insert or ignore into blocked values(?)", (c["contact"],))
+                sql("insert or ignore into blocked values(?)", (c["contact"],))
                 c.update(state="Stopped", action="opt_out")
             c.update(outbox=p, success=reply)
             return commit(c)
@@ -229,6 +240,12 @@ def tick(i):
                     voice(c)
                     log(c, "Voice reminder submitted")
                     c["called"] = True
+                except urllib.error.HTTPError as exc:
+                    try:
+                        code = int(json.load(exc)["code"])
+                    except Exception:
+                        code = exc.code
+                    log(c, f"Twilio rejected call · {code}")
                 except Exception:
                     log(c, "Voice attempt uncertain")
             else:
@@ -244,16 +261,14 @@ def tick(i):
 def tenant_key():
     if env("TMS_KEY"):
         return env("TMS_KEY")
-    db.execute(
-        "create table if not exists tenant(id integer primary key, api_key text)"
-    )
-    row = db.execute("select api_key from tenant where id=1").fetchone()
+    sql("create table if not exists tenant(id integer primary key, api_key text)")
+    row = one("select api_key from tenant where id=1")
     if row:
         return row[0]
     key = tms.request(
         None, "sandbox/tenants", {"name": "Relay pilot"}, uuid.uuid4().hex
     )["api_key"]
-    db.execute("insert into tenant values(1,?)", (key,))
+    sql("insert into tenant values(1,?)", (key,))
     return key
 
 

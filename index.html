@@ -20,10 +20,21 @@ async function api(path,payload){
  if(!r.ok)throw Error('Request failed. Check the case status or connection.')
  return r.json()
 }
+let displayedCase=null
+function clearPreviousCase(){
+ if(displayedCase===id)return
+ displayedCase=null
+ for(const k of ['label','actions','thread','details','events','body']){$(k).textContent=''}
+ $('thread').dataset.last=''
+ $('body').value=''
+ document.querySelector('form').style.display='none'
+ $('conversation').style.visibility='hidden'
+}
 function queue(){
  const rows=data.filter(r=>(!$('filter').value||r.state===$('filter').value)&&[r.awb,r.brand,r.city,r.reason].join(' ').toLowerCase().includes($('query').value.toLowerCase()))
  $('count').textContent=rows.length+' matches'
  if(!rows.some(r=>r.id===id))id=rows[0]?.id
+ clearPreviousCase()
  $('rows').innerHTML=rows.map(r=>'<button class="row '+(r.id===id?'active':'')+'" onclick="pick(\''+r.id+'\')"><div class="line">'+esc(r.brand)+' <span class="pill '+r.state+'">'+r.state+'</span></div><div>'+reason(r)+'</div><div class="line"><small>'+esc(r.awb)+'</small><small>'+esc(r.city)+' · '+esc(r.lang)+'</small></div></button>').join('')||'<p class="pad">No matching shipments</p>'
 }
 function pick(i){id=i;$('body').value='';queue();refresh()}
@@ -38,9 +49,11 @@ async function refresh(){
  $('status').textContent='● '+(d.rows.some(x=>x.live)?(d.rows.every(x=>x.live)?'TMS sandbox':'Mixed demo and sandbox'):'Local simulation')+' · '+d.rows.length+' shipments'
  if(JSON.stringify(data)!==JSON.stringify(d.rows)){data=d.rows;queue()}
  }
- $('conversation').style.visibility=id?'visible':'hidden'
+ if(!customer)clearPreviousCase()
  if(!id){$('events').innerHTML=$('details').innerHTML='';return}
  const d=await api((customer?'/chat/':'/ops/')+id);if(v!==version)return
+ displayedCase=id
+ $('conversation').style.visibility='visible'
  const r=customer?d:data.find(x=>x.id===id)
  $('label').innerHTML='<h2>'+esc(r.brand)+' · '+(customer?'Delivery support':esc(r.lang))+'</h2><small>'+esc(customer?'Dellivery':r.awb)+' · '+esc(r.state)+'</small>'
  const human=r.state==='Human',closed=['Stopped','Closed','Resolved','Review'].includes(r.state)
@@ -55,7 +68,7 @@ async function refresh(){
  }catch(e){$('error').textContent=e.message}
 }
 async function op(action){
- if(busy)return
+ if(busy||!id||id!==displayedCase)return
  busy=true;$('error').textContent=''
  try{await api(customer?'/chat/'+id+'/messages':'/ops/'+id,{op:action,text:$('body').value});$('body').value='';await refresh()}catch(e){$('error').textContent=e.message}finally{busy=false}
 }

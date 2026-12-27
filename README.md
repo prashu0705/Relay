@@ -22,7 +22,7 @@ Alternatively run `EVENTS=/absolute/path/ndr_events.jsonl DB=demo.db python3 app
 
 With a disposable SMOKE_KEY and the deployment origin as APP_URL, run both python3 smoke.py and python3 verify_live.py. The latter checks four additional write types. Evaluation uses per-AWB suppression because sandbox-created shipments reuse the same dummy phone. Regular ingestion suppresses across the tenant by phone.
 
-For one authorized voice trial, privately configure VOICE=1, TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM and VOICE_TEST_TO in international format. Sign into the desk and select Test voice reminder. This simulates the elapsed silence interval on one dedicated case. The button requires confirmation and allows one attempt per database. Twilio acceptance does not guarantee delivery. Keep VOICE disabled until ready.
+For one authorized voice trial, privately configure VOICE=1, TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM and VOICE_TEST_TO in international format. Sign into the desk and select Test interactive call. This simulates the elapsed silence interval on one dedicated case. The button requires confirmation and allows one attempt per database. Twilio acceptance does not guarantee delivery. Keep VOICE disabled until ready.
 
 Alternatively build with `docker build -t relay .` then run `docker run --rm -p 127.0.0.1:8080:8080 -v relaydata:/data -e OPS_TOKEN -e TMS_KEY -e ENABLE_EVAL=1 relay`.
 
@@ -30,10 +30,20 @@ Alternatively build with `docker build -t relay .` then run `docker run --rm -p 
 
 - tms.py spaces requests per key, follows next_page and backs off on throttling, transport faults and 5xx. The operation key derives from NDR, AWB, route and canonical body. The persisted outbox supports manual retry after failure or restart. The service assumes a standard items/data/events/results/ndrs envelope and boolean serviceable or is_serviceable. Confirm against the live tenant before submission.
 - agent.py extracts explicit fields and requires confirmation. intents.py uses local character n-gram nearest neighbours for ambiguous intents. Classifier guesses can only prompt or escalate. No LLM receives data. brands.json overrides tone, languages and allowed actions at startup. Dynamic script selection uses the shipment preference until a language is detected. Free-form address parsing is limited. Cross-city edits require desk review.
-- One reminder after REMINDER_SECONDS (1800 default), then human assignment after the same delay. Voice replaces the reminder only for polled events with explicit voice_consent=true, a phone, VOICE=1 and TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM. The sample pack lacks consent. Use only authorized test numbers. The one-way English call directs customers back to chat. No provider status callbacks.
+- One reminder after REMINDER_SECONDS (1800 default), then human assignment after the same delay. Voice replaces the reminder only for polled events with explicit voice_consent=true, a phone, VOICE=1 and TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM. The sample pack lacks consent. Use only authorized test numbers. The English call accepts speech and keypad input. No provider status callbacks.
 - Contacted counts created chats with an opening message. Resolved counts accepted changes including RTO. Rescue proxy is accepted non-RTO changes / contacted. Median uses creation to acceptance. Estimated cost divides outbound chat messages × CHAT_INR (0.30) plus accepted voice submissions × VOICE_INR (3) by proxy rescues. Replace assumptions with invoices. Staff cost, hosting and final delivery outcomes are excluded. Keep demo and live databases separate.
 - Private transcripts and tenant keys are stored in the SQLite file with restricted file permissions. Use encrypted storage, short retention and isolated sandbox keys. HTTP logging is disabled. Chat links are bearer capabilities. Add identity checks, expiring links, enterprise roles, ingress throttling and managed secret encryption before real customer use. Human operators remain responsible for safe wording. The pilot provides web chat and does not distribute links over WhatsApp. A production messaging gateway is outside this demo.
 
 See docs/discovery.md and docs/walkthrough.md.
 
-The desk trial button uses the missed-delivery script at /voice-preview. The call uses a ten-minute opaque webhook URL on RENDER_EXTERNAL_URL or VOICE_BASE_URL. Only a waiting case can play the script. The script omits personal details, identifies the demo as a test and varies by failure reason. Without a public HTTPS origin the client sends inline TwiML. Provider acceptance and script retrieval do not establish that a person heard the message.
+
+## Interactive voice walkthrough
+
+The signed-in operator can request one test per database to VOICE_TEST_TO. The default Render bootstrap creates a fresh sandbox NDR for the test. A standalone local demo uses a simulated shipment. Twilio transcribes speech and the desk shows voice turns alongside chat messages. Use fictional details. Audio recording is disabled.
+
+1. Answer, listen to the prompt and say “tomorrow evening” or ask for options. Key 1 opens the next eligible date menu, then 1 / 2 / 3 select morning / afternoon / evening.
+2. Correct a proposal by saying “actually, tomorrow morning”. Confirm only after hearing the date and slot. Say yes or press 1 to approve, no or 2 to change. Online payment and return requests also need confirmation.
+3. Say “stop” to opt out or press 0 for the desk. Address corrections move to private chat. A chat interruption invalidates the previous spoken proposal. Two silences, eight turns or an abandoned call trigger human review.
+4. If a write takes longer than three seconds, the caller hears a holding message and can check chat for the result. Never interpret provider acceptance or voicemail as delivery success.
+
+The webhook requires a public HTTPS RENDER_EXTERNAL_URL or VOICE_BASE_URL, a random ten-minute ticket, matching call SID and sequential turns. Add provider signature verification and persistent storage before production. Without HTTPS, outbound calls fall back to a one-way message. The English voice flow recognizes delivery intents and uses Indian English speech recognition. Use chat for other languages. /voice-preview is a static TwiML preview.

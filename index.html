@@ -2,14 +2,32 @@
 <style>
 *{box-sizing:border-box}body{margin:0;color:#192f32;background:#f4f6f5;font:14px system-ui}header,.line,form{display:flex;align-items:center;gap:12px}header{background:#112f31;color:white;padding:17px 4%;font-size:20px;letter-spacing:-.5px}header span{color:#bdd1ce;font-size:14px;border-left:1px solid #567171;padding-left:15px}.logo{background:#c8fa75;color:#153638;padding:1px 8px;border-radius:9px;font-size:24px}main{width:93%;max-width:1560px;margin:24px auto}.line{justify-content:space-between;flex-wrap:wrap}h1{font-size:26px;letter-spacing:-1px;margin:0}h2{font-size:16px;margin:0}small,.muted{color:#657779;font-size:12px}#stats{display:grid;grid-template-columns:repeat(5,1fr);margin:18px 0;gap:12px}article,section{background:white;border:1px solid #dfe6e4;border-radius:15px;overflow:hidden}article{padding:16px 20px;color:#536967;font-weight:500}article b{display:block;font-size:27px;color:#153738;margin-top:6px;letter-spacing:-1px}article:nth-child(3){background:#d9f8c2}#grid{display:grid;grid-template-columns:31% 43% 1fr;gap:14px;height:calc(100vh - 285px);min-height:510px}section{display:flex;flex-direction:column}.pad,form{padding:16px}.tools{display:flex;gap:6px;margin-top:13px}input,select,button,a{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid #d6e1df;background:white;color:inherit;min-width:0}button,a{cursor:pointer;font-weight:600;text-decoration:none;font-size:13px}input{flex:1;width:100%}button:hover,a:hover{background:#e8f6ea}form button,.dark{background:#145d53;color:white;border:none}form button:hover,.dark:hover{background:#20796c}.scroll{overflow:auto;flex:1}.row{width:100%;text-align:left;border:none;border-top:1px solid #edf0ef;border-radius:0;padding:15px 16px;display:block}.row.active{background:#e4f4ef;box-shadow:inset 4px 0 #15846d}.row div+div{margin-top:7px;font-weight:400}.pill{display:inline-block;border-radius:20px;font-size:11px;padding:4px 9px;color:#755013;background:#fff0ce}.Resolved,.Active,.live{background:#daf6e5;color:#13634e}.Human,.Review,.Stopped{background:#ffe2db;color:#942f28}#thread{padding:18px;background-color:#eff2e9;background-image:radial-gradient(#dce5d9 1px,transparent 1px);background-size:15px 15px}.bubble{width:fit-content;max-width:85%;background:white;margin:8px 0 15px;padding:11px 14px;line-height:1.5;border-radius:3px 15px 15px;box-shadow:0 1px 2px #183e3515;overflow-wrap:anywhere}.bubble.mine{background:#d4f8c7;margin-left:auto;border-radius:15px 3px 15px 15px}.bubble small{display:block;text-align:right;margin-top:6px;font-size:10px}.event{border-left:1px solid #d8e5df;padding:0 0 22px 15px;font-size:13px}.event:before{content:'';display:inline-block;width:8px;height:8px;background:#258d77;border-radius:50%;margin-left:-20px;margin-right:12px}.event small{display:block;margin-top:4px}#error{color:#a02b14}#actions{display:flex;gap:6px;flex-wrap:wrap}.customer header,.customer #dash,.customer aside,.customer #queue,.customer #actions{display:none}.customer main{max-width:540px;margin:0 auto;width:100%}.customer #grid{display:block;height:100dvh}.customer #conversation{height:100%;border-radius:0}.customer #head{background:#075e54;color:white}.customer #head small{color:white}.customer #thread{background-color:#ece7dd}
 @media(max-width:950px){#grid{grid-template-columns:40% 1fr;height:auto}section{height:590px}aside{grid-column:1/-1}#stats{grid-template-columns:repeat(3,1fr)}}@media(max-width:650px){#grid{display:block}section{margin-bottom:10px}#queue{height:320px}#stats{grid-template-columns:1fr 1fr}article{padding:10px}header span{display:none}}
+
+#voiceDemo{background:#164f48;color:white;border:none;padding:11px 16px;margin-left:auto}
+#voiceDemo:disabled{opacity:.62;cursor:wait}
+#channels{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+#channels button{padding:6px 10px;font-size:12px;color:#526864;background:#f5f7f6;border:1px solid transparent}
+#channels button.chosen{background:#183f3d;color:white}
+#grid{grid-template-columns:minmax(265px,29fr) minmax(340px,44fr) minmax(220px,27fr);height:calc(100dvh - 280px)}
+.call{color:#6040a1;background:#f1ebff;border-radius:8px;padding:4px 7px;font-size:11px;font-weight:600}
+.bubble.voice{border-left:3px solid #8d72dc}
+#decision{background:#eef8f1;border-radius:10px;padding:14px;margin:0 0 16px;line-height:1.6}
+#decision:empty,#quick:empty,#notice:empty{display:none}
+#decision b{display:block;color:#106652}
+#quick{display:flex;overflow:auto;gap:7px;padding:9px 12px;background:#f6faf7}
+#quick button{white-space:nowrap;color:#155e53;border-radius:18px}
+#notice{padding:10px 14px;margin:10px 0;background:#eeeafb;color:#392774;border-radius:9px}
+#events{overflow-wrap:anywhere}.event{line-height:1.45}#stats article:hover{box-shadow:0 4px 12px #20453b0c}
+@media(max-width:960px){#grid{grid-template-columns:38% 1fr;height:auto}aside{grid-column:1/-1}}
+@media(max-width:650px){#grid{display:block}#queue{height:375px}#voiceDemo{margin:0}#stats{grid-template-columns:repeat(2,1fr)}article:last-child{grid-column:1/-1}}
 </style>
 <header><b class="logo">↗</b><b>Relay</b><span>Dellivery &nbsp; / &nbsp; Last-mile operations</span></header>
-<dialog id="login" style="border:1px solid #ddd;border-radius:16px;padding:26px;max-width:92vw"><h2>Relay · Operations sign in</h2><p>Enter your private OPS_TOKEN from Render.</p><input id="access" type="password" autocomplete="off" placeholder="Operations access token" aria-label="Operations access token"><p id="authError" role="alert"></p><button class="dark" id="unlock">Sign in</button></dialog><main><div id="dash"><div class="line"><h1>Delivery rescue</h1><button hidden id="voiceDemo">Test voice reminder</button><span class="pill live" id="status">Connecting…</span></div><div id="stats"></div></div><div id="error" role="alert"></div>
+<dialog id="login" style="border:1px solid #ddd;border-radius:16px;padding:26px;max-width:92vw"><h2>Relay · Operations sign in</h2><p>Enter your private OPS_TOKEN from Render.</p><input id="access" type="password" autocomplete="off" placeholder="Operations access token" aria-label="Operations access token"><p id="authError" role="alert"></p><button class="dark" id="unlock">Sign in</button></dialog><main><div id="dash"><div class="line"><h1>Delivery rescue</h1><button hidden id="voiceDemo">☎  Test interactive call</button><span class="pill live" id="status">Connecting…</span></div><div id="notice" role="status"></div><div id="stats"></div></div><div id="error" role="alert"></div>
 <div id="grid"><section id="queue"><div class="pad"><div class="line"><h2>Shipment queue</h2><small id="count"></small></div>
-<div class="tools"><input id="query" placeholder="Search AWB, city, brand" aria-label="Search"><select id="filter" aria-label="Status"><option value="">All states</option><option>Waiting</option><option>Active</option><option>Confirm</option><option>Human</option><option>Resolved</option><option>Review</option><option>Stopped</option><option>Closed</option></select></div></div><div class="scroll" id="rows"></div></section>
+<div class="tools"><input id="query" placeholder="Search AWB, city, brand" aria-label="Search"><select id="filter" aria-label="Status"><option value="">All states</option><option>Waiting</option><option>Active</option><option>Confirm</option><option>Human</option><option>Resolved</option><option>Review</option><option>Stopped</option><option>Closed</option></select></div><div id="channels"><button class="chosen" data-mode="all">All</button><button data-mode="voice">Voice</button><button data-mode="desk">Needs help</button><button data-mode="pending">Confirming</button></div></div><div class="scroll" id="rows"></div></section>
 <section id="conversation"><div class="line pad" id="head"><div id="label"></div><div id="actions"></div></div><div class="scroll" id="thread"></div>
-<form><input required maxlength="1200" id="body" autocomplete="off" placeholder="Write a message…" aria-label="Message"><button>Send ➤</button></form></section>
-<aside class="scroll"><section class="pad"><h2>Shipment details</h2><div id="details"></div><h2>Event timeline</h2><br><div id="events"></div></section></aside></div></main>
+<div id="quick"></div><form><input required maxlength="1200" id="body" autocomplete="off" placeholder="Write a message…" aria-label="Message"><button>Send ➤</button></form></section>
+<aside class="scroll"><section class="pad"><h2>Shipment details</h2><div id="details"></div><div id="decision"></div><h2>Event timeline</h2><br><div id="events"></div></section></aside></div></main>
 <script>
 const $=id=>document.getElementById(id),customer=location.pathname=='/chat',esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),clock=v=>new Date(v*1000).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}),reason=r=>esc(r.reason).replaceAll('_',' ').toLowerCase()
 let id=location.hash.slice(1),data=[],version=0,token=sessionStorage.ops||'',busy=false
@@ -20,22 +38,28 @@ async function api(path,payload){
  if(!r.ok)throw Error('Request failed. Check the case status or connection.')
  return r.json()
 }
+let mode='all'
+function setMode(value){
+ mode=value
+ for(const el of $('channels').children)el.classList.toggle('chosen',el.dataset.mode===mode)
+}
+for(const el of $('channels').children)el.onclick=()=>{setMode(el.dataset.mode);$('filter').value='';$('query').value='';queue();refresh()}
 let displayedCase=null
 function clearPreviousCase(){
  if(displayedCase===id)return
  displayedCase=null
- for(const k of ['label','actions','thread','details','events','body']){$(k).textContent=''}
+ for(const k of ['label','actions','thread','details','events','body','decision','quick']){$(k).textContent=''}
  $('thread').dataset.last=''
  $('body').value=''
  document.querySelector('form').style.display='none'
  $('conversation').style.visibility='hidden'
 }
 function queue(){
- const rows=data.filter(r=>(!$('filter').value||r.state===$('filter').value)&&[r.awb,r.brand,r.city,r.reason].join(' ').toLowerCase().includes($('query').value.toLowerCase()))
+ const rows=data.filter(r=>mode==='all'||(mode==='voice'&&r.voice)||(mode==='desk'&&['Human','Review'].includes(r.state))||(mode==='pending'&&r.state==='Confirm')).filter(r=>(!$('filter').value||r.state===$('filter').value)&&[r.awb,r.brand,r.city,r.reason].join(' ').toLowerCase().includes($('query').value.toLowerCase()))
  $('count').textContent=rows.length+' matches'
  if(!rows.some(r=>r.id===id))id=rows[0]?.id
  clearPreviousCase()
- $('rows').innerHTML=rows.map(r=>'<button class="row '+(r.id===id?'active':'')+'" onclick="pick(\''+r.id+'\')"><div class="line">'+esc(r.brand)+' <span class="pill '+r.state+'">'+r.state+'</span></div><div>'+reason(r)+'</div><div class="line"><small>'+esc(r.awb)+'</small><small>'+esc(r.city)+' · '+esc(r.lang)+'</small></div></button>').join('')||'<p class="pad">No matching shipments</p>'
+ $('rows').innerHTML=rows.map(r=>'<button class="row '+(r.id===id?'active':'')+'" onclick="pick(\''+r.id+'\')"><div class="line">'+esc(r.brand)+(r.voice?'<span class="call">☎ '+(r.demo?'Test call':'Voice')+'</span>':'')+' <span class="pill '+r.state+'">'+r.state+'</span></div><div>'+reason(r)+'</div><div class="line"><small>'+esc(r.awb)+'</small><small>'+esc(r.city)+' · '+esc(r.lang)+'</small></div></button>').join('')||'<p class="pad">No matching shipments</p>'
 }
 function pick(i){id=i;$('body').value='';queue();refresh()}
 $('filter').onchange=$('query').oninput=()=>{queue();refresh()}
@@ -47,7 +71,7 @@ async function refresh(){
  $('voiceDemo').hidden=!d.voice_ready
  $('stats').innerHTML=Object.entries(d.metrics).map(([k,n])=>'<article>'+k+'<b>'+esc(n)+'</b></article>').join('')
  $('status').textContent='● '+(d.rows.some(x=>x.live)?(d.rows.every(x=>x.live)?'TMS sandbox':'Mixed demo and sandbox'):'Local simulation')+' · '+d.rows.length+' shipments'
- if(JSON.stringify(data)!==JSON.stringify(d.rows)){data=d.rows;queue()}
+ if(JSON.stringify(data)!==JSON.stringify(d.rows)||displayedCase!==id){data=d.rows;queue()}
  }
  if(!customer)clearPreviousCase()
  if(!id){$('events').innerHTML=$('details').innerHTML='';return}
@@ -61,9 +85,15 @@ async function refresh(){
  if(!customer){
  $('actions').innerHTML='<a target="_blank" href="/chat#'+id+'">Customer ↗</a>'+(r.retry?'<button onclick="op(\'retry\')">Retry write</button>':closed?'':'<button class="dark" onclick="op(\''+(human?'release':'take')+'\')">'+(human?'Resume bot':'Take over')+'</button>')
  $('details').innerHTML='<p>'+esc(r.city)+' · '+(r.live?'Sandbox':'Simulated')+'</p><p>'+reason(r)+'</p><p class="muted">'+esc(d.attempt||'')+'</p><p class="pill">'+esc(r.action)+'</p><hr style="border:1px solid #eee;margin:16px 0">'
- $('events').innerHTML=d.history.map(x=>'<div class="event">'+esc(x.event)+'<small>'+clock(x.at)+'</small></div>').join('')
+ const outcome=d.outcome
+ $('decision').innerHTML=outcome?'<b>'+esc(r.state==='Resolved'?(r.live?'TMS confirmed':'Simulated'):r.state==='Review'?'Write unverified':'Awaiting confirmation')+'</b>'+esc(outcome.action.replaceAll('_',' '))+'<br>'+esc([outcome.date,outcome.slot,outcome.mode,outcome.landmark,outcome.pincode].filter(Boolean).join(' · ')):''
+ $('events').innerHTML=d.history.slice().reverse().map(x=>'<div class="event">'+esc(x.event)+'<small>'+clock(x.at)+'</small></div>').join('')
  }
- const html=d.messages.map(m=>'<div class="bubble '+((m.role==='customer')===customer?'mine':'')+'">'+esc(m.text)+'<small>'+m.role+' · '+clock(m.at)+'</small></div>').join('')
+ if(customer){
+ const choices=closed||human?[]:r.state==='Confirm'?['Yes','No']:['Tomorrow morning','Tomorrow evening','Pay online','Human support']
+ $('quick').replaceChildren(...choices.map(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>{$('body').value=x;$('body').focus()};return b}))
+ }
+ const html=d.messages.map(m=>'<div class="bubble '+(m.channel==='voice'?'voice ':'')+((m.role==='customer')===customer?'mine':'')+'">'+esc(m.text)+'<small>'+(m.channel==='voice'?'☎ Voice · ':'')+m.role+' · '+clock(m.at)+'</small></div>').join('')
  if($('thread').dataset.last!==html){$('thread').innerHTML=html;$('thread').dataset.last=html;$('thread').scrollTop=1e8}
  }catch(e){$('error').textContent=e.message}
 }
@@ -74,8 +104,16 @@ async function op(action){
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();op('send')}
 $('voiceDemo').onclick=async()=>{
- if(!confirm('Call the configured test number once now? Twilio charges may apply.'))return
- try{const r=await api('/ops/voice-demo',{confirm:true});alert(r.submitted?'Twilio accepted the call.':'Check the timeline before taking further action.');refresh()}catch(e){alert('Test unavailable or already attempted. Check settings and timeline.')}
+ if(!confirm('Start one interactive test call to the configured number? Twilio transcribes speech. Use fictional details only. Charges may apply.'))return
+ $('voiceDemo').disabled=true
+ $('notice').textContent='Preparing your call. Say “tomorrow evening”, then say “yes” to confirm. Press 0 for help.'
+ try{
+ const result=await api('/ops/voice-demo',{confirm:true})
+ setMode('voice');$('query').value=result.awb;$('filter').value='';id=result.id
+ $('notice').textContent=result.submitted?'Call requested · '+result.awb+' · Watch the transcript below. Press 1 to confirm or 2 to change a proposed slot.':'Call unavailable. Check the timeline for details.'
+ await refresh()
+ }catch(e){$('notice').textContent='Call unavailable or already attempted. Check the Voice tab before retrying.'}
+ finally{$('voiceDemo').disabled=false}
 }
 $('unlock').onclick=()=>{token=$('access').value.trim();$('access').value='';sessionStorage.ops=token;$('login').close();$('error').textContent='';refresh()}
 $('access').onkeydown=e=>{if(e.key==='Enter')$('unlock').click()}

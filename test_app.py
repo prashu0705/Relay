@@ -185,19 +185,105 @@ class Test(unittest.TestCase):
             c = app.create(
                 fresh(customer={"phone": "+12025550112"}, voice_consent=True), "webhook"
             )
+            send.return_value.__enter__.return_value = io.BytesIO(b'{"sid":"trial"}')
             app.tick(c["id"])
             body = parse_qs(send.call_args.args[0].data.decode())
             url = body["Url"][0]
             self.assertRegex(url, r"^https://example.org/voice/[a-f0-9]{32}$")
             h = object.__new__(app.Handler)
             h.command = "POST"
+            h.headers = {"Content-Length": "13"}
+            h.rfile = io.BytesIO(b"CallSid=trial")
             h.path = url.removeprefix("https://example.org")
             h.send = lambda obj, status=200, mime=None: (status, obj, mime)
             status, xml, mime = h.route()
             self.assertEqual((status, mime), (200, "application/xml"))
-            self.assertIn("morning", ET.fromstring(xml).findtext("Say"))
+            self.assertIn("tomorrow", ET.fromstring(xml).findtext("Gather/Say"))
             self.assertNotIn(c["awb"], str(xml))
             with patch("app.time.time", return_value=9999999999):
                 self.assertEqual(h.route()[0], 404)
             app.operator(c["id"], "take", "")
             self.assertIn(b"Hangup", h.route()[1])
+
+
+class VoiceFlow(unittest.TestCase):
+    def setUp(self):
+        self.clock = patch("agent.today", return_value=datetime.date(2026, 12, 21))
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        c = app.create(fresh(), "sandbox-test")
+        c.update(voice_ticket="abc", call_sid="demo")
+        app.save(c)
+        self.i = c["id"]
+        self.write = patch("tms.write")
+        self.mock = self.write.start()
+        self.addCleanup(self.write.stop)
+        self.assertIn("Gather", self.step(0))
+
+    def step(self, n, s="", **kw):
+        return app.voice_step(
+            self.i, n, dict(CallSid="demo", SpeechResult=s) | kw
+        ).decode()
+
+    def test_change(self):
+        self.assertIn("evening", self.step(1, "Tomorrow evening."))
+        self.assertIn("morning", self.step(2, "Actually, tomorrow morning."))
+        self.mock.assert_not_called()
+        self.assertIn("confirmed", self.step(3, "Yes."))
+        self.step(3, "Yes.")
+        self.mock.assert_called_once()
+        self.assertEqual(self.mock.call_args.args[-1]["slot"], "morning")
+
+    def test_keypad(self):
+        for n, key in enumerate("131", 1):
+            self.step(n, Digits=key)
+        self.assertEqual(app.get(self.i)["outcome"]["slot"], "evening")
+
+    def test_voice_stop(self):
+        self.step(1, "Stop.")
+        self.assertFalse(app.message(self.i, "tomorrow morning"))
+        self.assertEqual(app.get(self.i)["action"], "opt_out")
+
+    def test_handoff(self):
+        self.step(1, Digits="0")
+        self.assertEqual(app.get(self.i)["state"], "Human")
+        self.mock.assert_not_called()
+
+    def test_silence(self):
+        self.step(1)
+        self.step(2)
+        self.assertEqual(app.get(self.i)["state"], "Human")
+        self.mock.assert_not_called()
+
+    def test_untrusted_and_uncertain(self):
+        self.assertIn("Hangup", self.step(1, "return it", CallSid="other"))
+        self.step(1, "return it")
+        self.step(2, "yes", Confidence=".2")
+        self.mock.assert_not_called()
+        self.step(3, "no")
+        self.assertIsNone(app.get(self.i)["pending"])
+
+    def test_prepay(self):
+        self.step(1, "Can I pay online?")
+        self.step(2, "yes")
+        self.assertEqual(app.get(self.i)["action"], "prepaid")
+
+    def test_chat_interrupts(self):
+        self.step(1, "return it")
+        app.message(self.i, "I have a question")
+        self.assertIn("Hangup", self.step(2, "yes"))
+        self.mock.assert_not_called()
+
+    def test_slow_write(self):
+        import threading
+
+        ready = threading.Event()
+        self.mock.side_effect = lambda *args: ready.wait(1)
+        self.step(1, "tomorrow morning")
+        result = app.voice_callback(
+            self.i, 2, {"CallSid": "demo", "Digits": "1"}, wait=0.02
+        )
+        self.assertIn(b"still checking", result)
+        ready.set()
+        with app.locks[self.i]:
+            self.assertEqual(app.get(self.i)["state"], "Resolved")

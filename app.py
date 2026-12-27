@@ -2,7 +2,7 @@ import os, json, time, sqlite3, uuid, threading, hashlib, hmac, base64, statisti
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from collections import defaultdict
-import tms, agent
+import tms, agent, calls
 
 env = os.getenv
 os.umask(0o077)
@@ -58,10 +58,12 @@ def log(c, event):
     c["history"].append(dict(at=time.time(), event=event))
 
 
-def chat(c, role, text):
+def chat(c, role, text, channel="chat"):
     if text:
-        c["messages"].append(dict(at=time.time(), role=role, text=text))
-        log(c, role.title() + " message")
+        c["messages"].append(
+            dict(at=time.time(), role=role, text=text, channel=channel)
+        )
+        log(c, role.title() + " · " + channel)
 
 
 def blocked(c):
@@ -133,7 +135,7 @@ def commit(c):
         )
         log(c, ("TMS accepted" if c["key"] else "Local simulation") + " · " + k)
         reply = c.pop("success", "")
-    chat(c, "agent", reply)
+    chat(c, "agent", reply, "voice" if c.get("voice_commit") else "chat")
     save(c)
     return reply
 
@@ -152,11 +154,14 @@ def message(i, text):
         c = get(i)
         if blocked(c):
             return ""
+        if c.get("voice_started") and not c.get("voice_done"):
+            c.update(voice_done=True, pending=None, state="Active")
+            log(c, "Customer continued in chat")
         chat(c, "customer", text)
         try:
             reply, p = agent.turn(c, text, lambda pin: service(c, pin))
         except Exception:
-            c.update(state="Human", pending=None)
+            c.update(state="Human", pending=None, voice_done=True)
             log(c, "Validation unavailable")
             reply, p = agent.tr(c, "human"), None
         if p:
@@ -182,7 +187,7 @@ def operator(i, op, text):
         ):
             raise ValueError()
         if op == "take":
-            c.update(state="Human", pending=None)
+            c.update(state="Human", pending=None, voice_done=True)
         elif op == "release" and c["state"] == "Human":
             c.update(state="Active")
         elif (
@@ -241,7 +246,9 @@ def voice(c):
         {"Authorization": "Basic " + auth},
     )
     with urllib.request.urlopen(req, timeout=10) as f:
-        f.read()
+        result = json.load(f)
+        if result.get("sid"):
+            c["call_sid"] = result["sid"]
 
 
 def tick(i):
@@ -250,7 +257,7 @@ def tick(i):
         if blocked(c) or c["state"] != "Waiting":
             return
         delay = int(env("REMINDER_SECONDS", "1800"))
-        if time.time() - c["created"] < delay:
+        if time.time() - c["created"] < delay and not c.get("demo"):
             return
         if not c.get("reminded"):
             c["reminded"] = time.time()
@@ -317,11 +324,97 @@ def poll():
 def worker():
     while True:
         for c in allcases():
+            if (
+                c.get("voice_started")
+                and not c.get("voice_done")
+                and time.time() - c["last_voice_at"] > 120
+            ):
+                with locks[c["id"]]:
+                    c = get(c["id"])
+                    if (
+                        not c.get("voice_done")
+                        and time.time() - c["last_voice_at"] > 120
+                        and c["state"] in ("Active", "Waiting", "Confirm")
+                    ):
+                        c.update(state="Human", pending=None, voice_done=True)
+                        log(c, "Call ended without a confirmed choice")
+                        save(c)
             if c["state"] == "Waiting" and time.time() - c.get(
                 "reminded", c["created"]
             ) >= int(env("REMINDER_SECONDS", "1800")):
                 tick(c["id"])
         time.sleep(5)
+
+
+def voice_callback(i, step, form, wait=3):
+    # Keep Twilio responsive while the locked, idempotent TMS operation finishes.
+    result = []
+    job = threading.Thread(
+        target=lambda: result.append(voice_step(i, step, form)), daemon=True
+    )
+    job.start()
+    job.join(wait)
+    if result:
+        return result[0]
+    return calls.speak(
+        "I'm still checking this. Please check your delivery chat for the final status. Goodbye."
+    )
+
+
+def voice_step(i, step, form):
+    with locks[i]:
+        c = get(i)
+        if (
+            blocked(c)
+            or c["state"] in ("Human", "Stopped", "Closed", "Resolved", "Review")
+            or c.get("voice_done")
+        ):
+            return calls.speak("")
+        if c.get("call_sid") and c["call_sid"] != form.get("CallSid"):
+            return calls.speak("")
+        if step != c.get("voice_step", 0):
+            return calls.speak("")
+        c["voice_step"] = step + 1
+        c["last_voice_at"] = time.time()
+        if step == 0:
+            if c["state"] != "Waiting":
+                return calls.speak("")
+            c.update(voice_started=True)
+            log(c, "Interactive call connected")
+            reply = calls.opening(c)
+        else:
+            text = (form.get("Digits") or form.get("SpeechResult") or "").strip()[:400]
+            try:
+                confidence = float(form.get("Confidence") or 1)
+            except ValueError:
+                confidence = 0
+            if text:
+                chat(
+                    c,
+                    "customer",
+                    re.sub(r"(?:[0-9][ -]?){5,}", "[private number]", text),
+                    "voice",
+                )
+            else:
+                log(c, "No voice input")
+            reply, command = calls.handle(c, text, confidence)
+            if command:
+                if command["action"] == "opt_out":
+                    sql("insert or ignore into blocked values(?)", (c["contact"],))
+                    c.update(state="Stopped", action="opt_out")
+                c.update(outbox=command, success=reply, voice_commit=True)
+                save(c)
+                return calls.speak(commit(c))
+            if step >= 8 and not c.get("voice_done"):
+                c.update(voice_done=True, state="Human", pending=None)
+                reply = "Please continue with our delivery team in chat. Goodbye."
+        if c.get("voice_done"):
+            log(c, "Voice conversation ended")
+        chat(c, "agent", reply, "voice")
+        save(c)
+        origin = (env("VOICE_BASE_URL") or env("RENDER_EXTERNAL_URL") or "").rstrip("/")
+        action = origin + "/voice/" + c["voice_ticket"] + "/" + str(step + 1)
+        return calls.speak(reply, None if c.get("voice_done") else action)
 
 
 def voice_demo():
@@ -338,24 +431,53 @@ def voice_demo():
     ):
         raise ValueError()
     with locks["voice-demo"]:
-        c = create(
-            dict(
-                awb="DEMO-CALL",
-                ndr_id="demo-voice",
-                city="Mumbai",
-                brand="Relay",
-                reason_code="CUSTOMER_NOT_REACHABLE",
-                customer={"phone": env("VOICE_TEST_TO")},
+        if any(row.get("demo") for row in allcases()):
+            raise ValueError()
+        if env("SANDBOX_BOOTSTRAP") == "1" and not env("TMS_KEY"):
+            key = tenant_key()
+            obj = tms.request(
+                key,
+                "sandbox/ndr",
+                dict(
+                    reason_code="CUSTOMER_NOT_REACHABLE",
+                    language="en",
+                    customer_name="Relay Demo",
+                ),
+                uuid.uuid4().hex,
             )
-        )
+            awb = next(
+                x["awb"]
+                for x in [obj, *obj.values()]
+                if isinstance(x, dict) and "awb" in x
+            )
+            e = next(tms.events(key, awb))
+            c = create(e, key, True)
+        else:
+            c = create(
+                dict(
+                    awb="DEMO-CALL",
+                    ndr_id="demo-voice",
+                    city="Mumbai",
+                    brand="Relay",
+                    reason_code="CUSTOMER_NOT_REACHABLE",
+                    customer={"phone": env("VOICE_TEST_TO")},
+                )
+            )
+        c["demo"] = True
+        c["contact"] = hashlib.sha256(
+            ("demo|" + env("VOICE_TEST_TO")).encode()
+        ).hexdigest()
         if c.get("reminded") or blocked(c) or c["state"] != "Waiting":
             raise ValueError()
         c["phone"] = env("VOICE_TEST_TO")
-        c["created"] = time.time() - int(env("REMINDER_SECONDS", "1800")) - 1
         log(c, "Operator authorized test reminder")
         save(c)
         tick(c["id"])
-        return {"submitted": bool(get(c["id"]).get("called"))}
+        return {
+            "submitted": bool(get(c["id"]).get("called")),
+            "id": c["id"],
+            "awb": c["awb"],
+        }
 
 
 def summary():
@@ -364,7 +486,10 @@ def summary():
     rescued = sum(c["action"] != "rto" for c in resolved)
     n = sum(bool(c["messages"]) for c in rows)
     cost = sum(
-        sum(m["role"] != "customer" for m in c["messages"])
+        sum(
+            m["role"] != "customer" and m.get("channel") != "voice"
+            for m in c["messages"]
+        )
         * float(env("CHAT_INR", ".30"))
         + bool(c.get("called")) * float(env("VOICE_INR", "3"))
         for c in rows
@@ -406,7 +531,12 @@ def summary():
                     "city",
                 ]
             }
-            | dict(retry=bool(c.get("outbox")), live=bool(c["key"]))
+            | dict(
+                retry=bool(c.get("outbox")),
+                live=bool(c["key"]),
+                voice=bool(c.get("voice_ticket")),
+                demo=bool(c.get("demo")),
+            )
             for c in rows
         ],
     )
@@ -439,31 +569,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"ok": True})
         if path == "/voice-preview":
             return self.send(
-                reminder_xml("CUSTOMER_NOT_REACHABLE", True).encode(),
+                calls.speak(
+                    calls.opening({"reason": "CUSTOMER_NOT_REACHABLE", "demo": True}),
+                    "/voice-preview",
+                ),
                 mime="application/xml",
             )
-        if re.fullmatch(r"/voice/[a-f0-9]{32}", path):
+        route = re.fullmatch(r"/voice/([a-f0-9]{32})(?:/([1-8]))?", path)
+        if route:
             sql(
                 "create table if not exists scripts(ticket text primary key, case_id text, expires real)"
             )
             row = one(
                 "select case_id from scripts where ticket=? and expires>?",
-                (path[7:], time.time()),
+                (route[1], time.time()),
             )
             if not row:
                 return self.send({}, 404)
-            with locks[row[0]]:
-                c = get(row[0])
-                if blocked(c) or c["state"] != "Waiting":
-                    return self.send(
-                        b"<Response><Hangup/></Response>", mime="application/xml"
-                    )
-                log(c, "Custom voice script fetched")
-                save(c)
-                return self.send(
-                    reminder_xml(c["reason"], c["ndr"] == "demo-voice").encode(),
-                    mime="application/xml",
+            size = int(self.headers.get("Content-Length", 0))
+            if not post or not 0 <= size <= 32768:
+                return self.send({}, 400)
+            params = dict(
+                urllib.parse.parse_qsl(
+                    self.rfile.read(size).decode(), max_num_fields=150
                 )
+            )
+            return self.send(
+                voice_callback(row[0], int(route[2] or 0), params),
+                mime="application/xml",
+            )
         data = {}
         if post:
             size = int(self.headers.get("Content-Length", 0))
@@ -517,7 +651,13 @@ class Handler(BaseHTTPRequestHandler):
                 operator(i, data["op"], data.get("text", "").strip())
                 return self.send({})
             return self.send(
-                dict(messages=c["messages"], history=c["history"], attempt=c["attempt"])
+                dict(
+                    messages=c["messages"],
+                    history=c["history"],
+                    attempt=c["attempt"],
+                    outcome=c.get("outcome") or c.get("pending"),
+                    voice_done=c.get("voice_done", False),
+                )
             )
         if m[1] == "chat" and not post:
             return self.send(

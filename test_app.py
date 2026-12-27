@@ -170,27 +170,34 @@ class Test(unittest.TestCase):
                 app.voice_demo()
             call.assert_called_once()
 
-    def test_trial_template_and_custom_reminder(self):
+    def test_voice_webhook(self):
         from urllib.parse import parse_qs
+        import xml.etree.ElementTree as ET
 
         with patch.dict(
             os.environ,
             TWILIO_SID="test",
             TWILIO_TOKEN="fake",
             TWILIO_FROM="+12025550111",
-            VOICE_CUSTOM_DEMO="0",
+            VOICE_BASE_URL="https://example.org",
+            VOICE="1",
         ), patch("urllib.request.urlopen") as send:
-            for ndr in ["demo-voice", "normal"]:
-                app.voice({"ndr": ndr, "phone": "+12025550112"})
-                body = parse_qs(send.call_args.args[0].data.decode())
-                if ndr == "demo-voice":
-                    self.assertEqual(
-                        body["Url"],
-                        [
-                            "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech"
-                        ],
-                    )
-                    self.assertNotIn("Twiml", body)
-                else:
-                    self.assertIn("delivery chat", body["Twiml"][0])
-                    self.assertNotIn("Url", body)
+            c = app.create(
+                fresh(customer={"phone": "+12025550112"}, voice_consent=True), "webhook"
+            )
+            app.tick(c["id"])
+            body = parse_qs(send.call_args.args[0].data.decode())
+            url = body["Url"][0]
+            self.assertRegex(url, r"^https://example.org/voice/[a-f0-9]{32}$")
+            h = object.__new__(app.Handler)
+            h.command = "POST"
+            h.path = url.removeprefix("https://example.org")
+            h.send = lambda obj, status=200, mime=None: (status, obj, mime)
+            status, xml, mime = h.route()
+            self.assertEqual((status, mime), (200, "application/xml"))
+            self.assertIn("morning", ET.fromstring(xml).findtext("Say"))
+            self.assertNotIn(c["awb"], str(xml))
+            with patch("app.time.time", return_value=9999999999):
+                self.assertEqual(h.route()[0], 404)
+            app.operator(c["id"], "take", "")
+            self.assertIn(b"Hangup", h.route()[1])

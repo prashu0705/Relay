@@ -200,6 +200,24 @@ def operator(i, op, text):
         save(c)
 
 
+def reminder_xml(reason, demo=False):
+    # No name, address, payment details or identifiers on shared voicemail.
+    intro = (
+        "Hello, this is a test reminder from Relay for Dellivery."
+        if demo
+        else "Hello, this is Dellivery."
+    )
+    prompt = {
+        "ADDRESS_ISSUE": "We could not complete your delivery. Please open your delivery chat to confirm your address and a nearby landmark.",
+        "COD_NOT_READY": "We missed you. Please open your delivery chat to choose another delivery time or review payment options.",
+        "CUSTOMER_REFUSED": "Please open your delivery chat to confirm whether you still want your parcel.",
+    }.get(
+        reason,
+        "We missed you on our last delivery attempt. Please open your delivery chat and choose a morning, afternoon, or evening slot for your next delivery.",
+    )
+    return f"<Response><Say>{intro} {prompt} Thank you.</Say></Response>"
+
+
 def voice(c):
     number = str(c["phone"]).strip()
     if re.fullmatch("[6-9][0-9]{9}", number):
@@ -211,14 +229,11 @@ def voice(c):
         (sid + ":" + os.environ["TWILIO_TOKEN"].strip()).encode()
     ).decode()
     fields = {"To": number, "From": os.environ["TWILIO_FROM"].strip()}
-    if c.get("ndr") == "demo-voice" and env("VOICE_CUSTOM_DEMO") != "1":
-        fields["Url"] = (
-            "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech"
-        )
+    origin = (env("VOICE_BASE_URL") or env("RENDER_EXTERNAL_URL") or "").rstrip("/")
+    if origin.startswith("https://") and c.get("voice_ticket"):
+        fields["Url"] = origin + "/voice/" + c["voice_ticket"]
     else:
-        fields["Twiml"] = (
-            "<Response><Say>Please check your delivery chat to arrange a new delivery. Thank you.</Say></Response>"
-        )
+        fields["Twiml"] = reminder_xml(c.get("reason"), c.get("ndr") == "demo-voice")
     data = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(
         "https://api.twilio.com/2010-04-01/Accounts/" + sid + "/Calls.json",
@@ -240,6 +255,14 @@ def tick(i):
         if not c.get("reminded"):
             c["reminded"] = time.time()
             if c["phone"] and env("VOICE") == "1" and env("TWILIO_SID"):
+                c["voice_ticket"] = uuid.uuid4().hex
+                sql(
+                    "create table if not exists scripts(ticket text primary key, case_id text, expires real)"
+                )
+                sql(
+                    "insert into scripts values(?,?,?)",
+                    (c["voice_ticket"], i, time.time() + 600),
+                )
                 save(c)
                 try:
                     voice(c)
@@ -393,13 +416,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, x, status=200):
+    def send(self, x, status=200, mime=None):
         html = isinstance(x, bytes)
         out = x if html else json.dumps(x, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header(
             "Content-Type",
-            ("text/html" if html else "application/json") + "; charset=utf-8",
+            (mime or ("text/html" if html else "application/json")) + "; charset=utf-8",
         )
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -414,6 +437,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(Path("index.html").read_bytes())
         if path == "/health":
             return self.send({"ok": True})
+        if path == "/voice-preview":
+            return self.send(
+                reminder_xml("CUSTOMER_NOT_REACHABLE", True).encode(),
+                mime="application/xml",
+            )
+        if re.fullmatch(r"/voice/[a-f0-9]{32}", path):
+            sql(
+                "create table if not exists scripts(ticket text primary key, case_id text, expires real)"
+            )
+            row = one(
+                "select case_id from scripts where ticket=? and expires>?",
+                (path[7:], time.time()),
+            )
+            if not row:
+                return self.send({}, 404)
+            with locks[row[0]]:
+                c = get(row[0])
+                if blocked(c) or c["state"] != "Waiting":
+                    return self.send(
+                        b"<Response><Hangup/></Response>", mime="application/xml"
+                    )
+                log(c, "Custom voice script fetched")
+                save(c)
+                return self.send(
+                    reminder_xml(c["reason"], c["ndr"] == "demo-voice").encode(),
+                    mime="application/xml",
+                )
         data = {}
         if post:
             size = int(self.headers.get("Content-Length", 0))

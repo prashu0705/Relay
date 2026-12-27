@@ -36,4 +36,4 @@ Alternatively build with `docker build -t relay .` then run `docker run --rm -p 
 
 See docs/discovery.md and docs/walkthrough.md.
 
-The desk trial button uses Twilio’s sample text-to-speech template to test connectivity. Set VOICE_CUSTOM_DEMO=1 for the custom delivery script where supported. Ordinary consented reminders retain the delivery script.
+The desk trial button uses the missed-delivery script at /voice-preview. The call uses a ten-minute opaque webhook URL on RENDER_EXTERNAL_URL or VOICE_BASE_URL. Only a waiting case can play the script. The script omits personal details, identifies the demo as a test and varies by failure reason. Without a public HTTPS origin the client sends inline TwiML. Provider acceptance and script retrieval do not establish that a person heard the message.

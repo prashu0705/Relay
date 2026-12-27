@@ -1,22 +1,40 @@
-"""Short, turn-based outbound conversations. No recordings or raw form logging."""
+"""Turn-based delivery conversations with a stable recognition language per turn."""
 
 import datetime as dt
 import re
 import xml.etree.ElementTree as ET
 import agent
+from voice_words import LOCALES, KEYS, say, language, date_text, confirm
 
 
-def speak(text, action=None, screening=False):
+def speak(text, action=None, screening=False, lang="en"):
     root = ET.Element("Response")
+    locale = LOCALES[lang]
+
+    def voice(parent, line):
+        attrs = (
+            {}
+            if lang == "en"
+            else {
+                "voice": (
+                    "Google.ta-IN-Standard-C"
+                    if lang == "ta"
+                    else "Google.hi-IN-Standard-A"
+                ),
+                "language": locale,
+            }
+        )
+        ET.SubElement(parent, "Say", **attrs).text = line
+
     if screening:
-        ET.SubElement(root, "Say").text = "Relay calling about a delivery."
+        voice(root, say({"lang": lang}, "screen"))
         ET.SubElement(root, "Pause", length="6")
     if action:
         gather = ET.SubElement(
             root,
             "Gather",
             input="speech dtmf",
-            language="en-IN",
+            language=locale,
             numDigits="1",
             timeout="12" if screening else "6",
             speechTimeout="2",
@@ -24,31 +42,28 @@ def speak(text, action=None, screening=False):
             method="POST",
             actionOnEmptyResult="true",
         )
-        ET.SubElement(gather, "Say").text = text
+        if lang != "en":
+            gather.set("speechModel", "googlev2_short")
+        voice(gather, text)
     else:
         if text:
-            ET.SubElement(root, "Say").text = text
+            voice(root, text)
         ET.SubElement(root, "Hangup")
     return ET.tostring(root, encoding="utf-8")
 
 
 def opening(c):
-    demo = " This is a test call." if c.get("demo") else ""
-    prompt = {
-        "COD_NOT_READY": "Would you prefer to pay online or pick a new delivery time?",
-        "ADDRESS_ISSUE": "We had trouble finding your address. Say address help or ask for an agent.",
-        "CUSTOMER_REFUSED": "Do you still want your parcel? Say a delivery time or say return it.",
-    }.get(
-        c["reason"],
-        "We missed you. When should we try again? For example, say tomorrow evening.",
+    reason = (
+        c["reason"]
+        if c["reason"] in ("ADDRESS_ISSUE", "COD_NOT_READY", "CUSTOMER_REFUSED")
+        else "missed"
     )
-    return (
-        "Hi, this is Relay calling for Dellivery."
-        + demo
-        + " Your answers are transcribed. "
-        + prompt
-        + " Press 1 for available slots, 0 for support, or say stop to opt out."
+    keys = (
+        ["intro"]
+        + (["demo"] if c.get("demo") else [])
+        + ["notice", "keys", reason, "options"]
     )
+    return " ".join(say(c, k) for k in keys)
 
 
 def menu(c):
@@ -56,187 +71,261 @@ def menu(c):
     if day.weekday() == 6:
         day += dt.timedelta(days=1)
     c["menu_date"] = day.isoformat()
-    return (
-        day.strftime("For %A, %d %B, ")
-        + "press 1 for morning, 2 for afternoon or 3 for evening. Or say a different day and time."
-    )
+    return say(c, "menu", date=date_text(c, day))
 
 
 def handle(c, text, confidence=1):
-    """Return a spoken response and optional confirmed command."""
     s = re.sub(r"[.,!?।]+$", "", text.strip().lower()).strip()
 
-    def end(reply, state="Human"):
-        c.update(state=state, pending=None, voice_done=True)
-        return reply, None
+    def reply(key):
+        return say(c, key), None
 
-    if re.search(r"\bstop\b|unsubscribe|opt out|बंद करो|நிறுத்து", s):
+    def end(key, state="Human"):
+        c.update(state=state, pending=None, voice_done=True)
+        return reply(key)
+
+    def clear():
+        c.update(pending=None, state="Active")
+        for key in ("slot", "date", "menu_date"):
+            c.pop(key, None)
+
+    def repeat():
+        if c.get("pending"):
+            return confirm(c), None
+        if c.get("menu_date"):
+            return menu(c), None
+        if c.get("date"):
+            return reply("time")
+        if c.get("slot"):
+            return reply("day")
+        return opening(c), None
+
+    if re.search(
+        r"\bstop\b|unsubscribe|opt out|बंद कर|रोक दो|स्टॉप|நிறுத்து|ஸ்டாப்|அழைக்காதீர்கள்", s
+    ):
         c.update(voice_done=True, pending=None)
-        return "We will stop contacting you.", {"action": "opt_out"}
+        return say(c, "stop"), {"action": "opt_out"}
+    switch = KEYS.get(s)
+    if not switch:
+        for lang, pattern in [
+            ("hi", r"\bhindi\b|हिंदी|हिन्दी|இந்தி"),
+            ("ta", r"\btamil\b|தமிழ்|தமிழில்|தமிழ்ல|तमिल"),
+            ("en", r"\benglish\b|अंग्रेज़ी|अंग्रेजी|इंग्लिश|ஆங்கில|இங்கிலீஷ்"),
+        ]:
+            if re.search(pattern, s):
+                switch = lang
+                break
+    if switch:
+        if switch not in c.get("cfg", {}).get("languages", LOCALES):
+            return end("human")
+        c.update(voice_lang=switch, lang=switch, screening=False)
+        return repeat()
     if re.search(
         r"person.{0,18}available|name and (?:your )?reason|screening|state your name|record your name|who.s calling|hold (?:on|while)|check if .*available",
         s,
     ):
-        c.update(screening=True, pending=None, state="Active")
-        return (
-            "Hello. If you are ready to discuss your delivery, say hello or press one.",
-            None,
-        )
+        clear()
+        c["screening"] = True
+        return reply("ready")
     if re.search(
         r"leave (?:a |your )?message|after the (?:beep|tone)|voice ?mail|mailbox", s
     ):
-        return end("Please check your delivery chat. Thank you.")
-    if c.get("screening"):
-        if s in ("hello", "hi", "yes", "1", "ready", "hello yes", "i'm ready"):
-            c["screening"] = False
-            return opening(c), None
+        return end("chat")
+    if c.pop("screening", False):
         if not s:
-            return end("Thank you. You can continue in your delivery chat.")
-        c["screening"] = False
-    if s in ("hello", "hi", "hey", "hello hello", "who is this", "who are you"):
-        return opening(c), None
+            return end("chat")
+        if s in ("yes", "1", "ready", "hello yes", "i'm ready", "हाँ", "ஆம்"):
+            return opening(c), None
+    if s in (
+        "hello",
+        "hi",
+        "hey",
+        "hello hello",
+        "who is this",
+        "who are you",
+        "हेलो",
+        "नमस्ते",
+        "வணக்கம்",
+        "ஹலோ",
+    ):
+        return repeat()
     if s == "0" or (
         confidence >= 0.55
         and re.search(
-            r"\b(agent|human|support|representative|operator)\b|(?:talk|speak) to (?:a |an |some )?person",
+            r"\b(agent|human|support|representative|operator)\b|(?:talk|speak) to (?:a |an |some )?person|मदद|सहायता|एजेंट|इंसान|உதவி|முகவர்|ஏஜென்ட்",
             s,
         )
     ):
-        return end(
-            "I’ll flag this for our delivery team. You can continue in your chat. Goodbye."
-        )
+        return end("human")
     if not s:
         c["silences"] = c.get("silences", 0) + 1
         if c["silences"] >= 2:
-            return end("I’ll leave this with our delivery team. Goodbye.")
+            return end("human")
         return (
-            "Are you there? "
-            + (c.get("voice_prompt", "") if c.get("pending") else menu(c))
-        ), None
-    if confidence < 0.55:
-        return "I didn't hear that clearly. Please repeat or press zero for help.", None
+            say(c, "silence") + " " + (confirm(c) if c.get("pending") else menu(c)),
+            None,
+        )
+    if not 0.55 <= confidence <= 1:
+        return reply("unclear")
+    c["silences"] = 0
+    yes = s in (
+        "yes",
+        "yes please",
+        "yes confirm",
+        "that's correct",
+        "that works",
+        "correct",
+        "confirm",
+        "haan",
+        "हाँ",
+        "हां",
+        "जी",
+        "जी हाँ",
+        "जी हां",
+        "हाँ ठीक है",
+        "ठीक है",
+        "सही है",
+        "पक्का",
+        "कन्फर्म",
+        "ஆம்",
+        "ஆமாம்",
+        "சரி",
+        "ஆம் சரி",
+        "சரி தான்",
+        "உறுதி செய்",
+        "ஓகே",
+        "aama",
+        "seri",
+    )
+    no = s in (
+        "no",
+        "no thanks",
+        "change it",
+        "not correct",
+        "nahi",
+        "नहीं",
+        "नही",
+        "बदल दो",
+        "இல்லை",
+        "வேண்டாம்",
+        "மாற்றவும்",
+        "illa",
+    )
     if c.get("pending"):
-        if s in (
-            "1",
-            "yes",
-            "yes please",
-            "yes confirm",
-            "confirm",
-            "that's correct",
-            "that works",
-            "correct",
-            "haan",
-            "हाँ",
-            "ஆம்",
-        ):
-            p = c["pending"]
+        p = c["pending"]
+        if yes or s == "1":
             if (
                 p["action"] == "reattempt"
                 and dt.date.fromisoformat(p["date"]) < agent.today()
             ):
-                c.update(pending=None, state="Active")
+                clear()
                 return menu(c), None
             c["voice_done"] = True
-            return {
-                "reattempt": "Your new delivery slot is confirmed. Thank you.",
-                "prepaid": "Your request for online payment is confirmed. Please use the official payment link.",
-                "rto": "The return is confirmed. Thank you.",
-            }[p["action"]], p
-        if s in (
-            "2",
-            "no",
-            "no thanks",
-            "change it",
-            "not correct",
-            "nahi",
-            "नहीं",
-            "இல்லை",
-        ):
-            c.update(pending=None, state="Active")
-            c.pop("date", None)
-            c.pop("slot", None)
-            return "I haven't changed your order. " + menu(c), None
-        if re.search("what|when|repeat|which", s):
-            return c["voice_prompt"], None
+            return say(c, "done_" + p["action"]), p
+        if no or s == "2":
+            clear()
+            return say(c, "unchanged") + " " + menu(c), None
+        if re.search("what|when|repeat|which|दोहर|फिर से बोल|மீண்டும் சொல்", s):
+            return repeat()
     if s in ("1", "2", "3") and c.get("menu_date"):
         s = c["menu_date"] + " " + {"1": "morning", "2": "afternoon", "3": "evening"}[s]
-    elif s == "1" or s in (
-        "yes",
+    elif yes or s in (
+        "1",
         "when",
         "what are my options",
         "reschedule",
         "delivery",
         "yes please",
+        "समय",
+        "कब",
+        "நேரம்",
+        "எப்போது",
     ):
         return menu(c), None
-    if re.search("address|landmark|pincode|pin code|flat number|पता|முகவரி", s):
-        return end(
-            "For privacy, please send the corrected address and landmark in your delivery chat. Our team will review it."
-        )
-    if re.search("refund|discount|free delivery", s):
-        return (
-            "I can't promise that. I can help change the time or arrange a return. What would you prefer?",
-            None,
-        )
     if re.search(
-        "not (in the )?(morning|afternoon|evening)|don't want to pay|not prepaid|don't return|do not return|don't cancel|do not cancel|not tomorrow|can't|cannot",
+        r"address|landmark|pincode|pin code|flat number|पता|एड्रेस|पिन कोड|முகவரி|பின்கோடு|\b\d{5,}\b",
         s,
     ):
-        c.update(pending=None, state="Active")
-        c.pop("slot", None)
-        c.pop("date", None)
-        return "No changes made. Which day and time would work better?", None
-    if " or " in s or s.endswith(" instead of") or "instead of " in s:
-        return "Please say just one preferred option, such as tomorrow morning.", None
-    if re.search(r"\b(what|how|which|when|available|options)\b", s):
+        return end("address")
+    if re.search(
+        "refund|discount|free delivery|रिफंड|छूट|मुफ्त|தள்ளுபடி|இலவச|பணத்தைத் திரும்ப", s
+    ):
+        clear()
+        return reply("promise")
+    if re.search(
+        "not (in the )?(morning|afternoon|evening)|don't want to pay|not prepaid|don't return|do not return|don't cancel|do not cancel|not tomorrow|can't|cannot|मत करो|मत भेज|नहीं कर|नहीं लेना|नहीं आ|नहीं चाहिए.*ऑनलाइन|करना नहीं|செய்யாத|அனுப்பாத|வராத|முடியாது|ஆன்லைன்.*வேண்டாம்",
+        s,
+    ) or (
+        re.search("कल|सुबह|शाम|दोपहर|நாளை|காலை|மாலை|மதியம்", s)
+        and re.search("नहीं|मत|வேண்டாம்|இல்லை", s)
+    ):
+        clear()
+        return say(c, "unchanged") + " " + say(c, "one"), None
+    if re.search(" or |instead of| या |அல்லது", s):
+        clear()
+        return reply("one")
+    if re.search(
+        r"\b(what|how|which|when|available|options)\b|कौन सा समय|कब आए|என்ன நேரம்", s
+    ):
         return menu(c), None
-    if s in ("return", "send back", "cancel my order", "i did not order this"):
+    if s in (
+        "return",
+        "send back",
+        "cancel my order",
+        "i did not order this",
+    ) or re.search("कैंसिल|रिटर्न|கேன்சல்|ரிட்டர்ன்", s):
         s = "return it"
-    if s in ("pay now", "pay by link", "pay digitally"):
+    if s in ("pay now", "pay by link", "pay digitally") or re.search(
+        "यूपीआई|प्रीपेड|யூபிஐ|ப்ரீபெய்ட்", s
+    ):
         s = "prepaid"
-    if re.search(r"\b\d{5,}\b", s):
-        return end("Please use chat for private details. Our team will assist.")
     s = s.replace("tomorrow's", "tomorrow").replace("tonight", "today evening")
+    for token, value in [
+        (
+            "நாளை மறுநாள்|நாளை மறுநாளில்|நாளைக்கு மறுநாள்|நாளைமறுநாள்|naalai marunaal",
+            "day after tomorrow",
+        ),
+        ("நாளைக்கு|நாளை|naalai|naalaikku", "tomorrow"),
+        ("காலையில|காலை|kaalai", "morning"),
+        ("மதியம்|மதிய|mathiyam", "afternoon"),
+        ("மாலை|சாயங்காலம்|maalai", "evening"),
+        ("मॉर्निंग", "morning"),
+        ("इवनिंग", "evening"),
+        ("आफ्टरनून", "afternoon"),
+    ]:
+        s = re.sub(token, value, s)
+    for locale in ("hi", "ta"):
+        for i, word in enumerate(say({"lang": locale}, "days").split()):
+            s = s.replace(
+                word,
+                (
+                    "monday",
+                    "tuesday",
+                    "wednesday",
+                    "thursday",
+                    "friday",
+                    "saturday",
+                    "sunday",
+                )[i],
+            )
     if c.get("pending"):
         c.update(pending=None, state="Active")
     c.pop("menu_date", None)
-    _, _ = agent.turn(c, s, lambda pin: False)
-    p = c.get("pending")
-    if p:
-        if p["action"] == "reattempt":
-            date = dt.date.fromisoformat(p["date"])
-            action = (
-                "try delivery on " + date.strftime("%A, %d %B") + " in the " + p["slot"]
-            )
-        elif p["action"] == "prepaid":
-            action = "switch this order to online payment"
-        elif p["action"] == "rto":
-            action = "return this parcel to the sender"
-        else:
-            return end("Please continue in your delivery chat.")
-        c["voice_prompt"] = (
-            "Should I "
-            + action
-            + "? Say yes or press 1 to confirm. Say no or press 2 to change it."
-        )
-        return c["voice_prompt"], None
+    original = language(c)
+    agent.turn(c, s, lambda pin: False)
+    c["lang"] = original
+    if c.get("pending"):
+        if c["pending"]["action"] == "address_update":
+            return end("address")
+        return confirm(c), None
     if c["state"] == "Closed":
-        return end("Sorry for the trouble. Goodbye.", "Closed")
+        return end("close", "Closed")
     if c["state"] == "Human":
-        return end("Our delivery team will review this in chat. Thank you.")
+        return end("human")
     if c["action"] == "slot":
         if c.get("date"):
-            return "Which slot works for you? Morning, afternoon or evening?", None
+            return reply("time")
         if c.get("slot"):
-            return (
-                "Which day would you like? Choose today or the next three days, except Sunday.",
-                None,
-            )
-        return (
-            "We deliver today through the next three days, except Sunday. " + menu(c),
-            None,
-        )
-    return (
-        "I can help with a new slot, online payment, or a return. What would you like?",
-        None,
-    )
+            return reply("day")
+        return say(c, "day") + " " + menu(c), None
+    return reply("help")

@@ -205,24 +205,6 @@ def operator(i, op, text):
         save(c)
 
 
-def reminder_xml(reason, demo=False):
-    # No name, address, payment details or identifiers on shared voicemail.
-    intro = (
-        "Hello, this is a test reminder from Relay for Dellivery."
-        if demo
-        else "Hello, this is Dellivery."
-    )
-    prompt = {
-        "ADDRESS_ISSUE": "We could not complete your delivery. Please open your delivery chat to confirm your address and a nearby landmark.",
-        "COD_NOT_READY": "We missed you. Please open your delivery chat to choose another delivery time or review payment options.",
-        "CUSTOMER_REFUSED": "Please open your delivery chat to confirm whether you still want your parcel.",
-    }.get(
-        reason,
-        "We missed you on our last delivery attempt. Please open your delivery chat and choose a morning, afternoon, or evening slot for your next delivery.",
-    )
-    return f"<Response><Say>{intro} {prompt} Thank you.</Say></Response>"
-
-
 def voice(c):
     number = str(c["phone"]).strip()
     if re.fullmatch("[6-9][0-9]{9}", number):
@@ -238,7 +220,9 @@ def voice(c):
     if origin.startswith("https://") and c.get("voice_ticket"):
         fields["Url"] = origin + "/voice/" + c["voice_ticket"]
     else:
-        fields["Twiml"] = reminder_xml(c.get("reason"), c.get("ndr") == "demo-voice")
+        fields["Twiml"] = calls.speak(
+            calls.say(c, "screen") + " " + calls.say(c, "chat"), lang=calls.language(c)
+        ).decode()
     data = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(
         "https://api.twilio.com/2010-04-01/Accounts/" + sid + "/Calls.json",
@@ -348,6 +332,7 @@ def worker():
 
 def voice_callback(i, step, form, wait=3):
     # Keep Twilio responsive while the locked, idempotent TMS operation finishes.
+    lang = calls.language(get(i))
     result = []
     job = threading.Thread(
         target=lambda: result.append(voice_step(i, step, form)), daemon=True
@@ -356,9 +341,7 @@ def voice_callback(i, step, form, wait=3):
     job.join(wait)
     if result:
         return result[0]
-    return calls.speak(
-        "I'm still checking this. Please check your delivery chat for the final status. Goodbye."
-    )
+    return calls.speak(calls.say({"lang": lang}, "wait"), lang=lang)
 
 
 def voice_step(i, step, form):
@@ -379,7 +362,7 @@ def voice_step(i, step, form):
         if step == 0:
             if c["state"] != "Waiting":
                 return calls.speak("")
-            c.update(voice_started=True)
+            c.update(voice_started=True, voice_lang=calls.language(c))
             log(c, "Interactive call connected")
             reply = calls.opening(c)
         else:
@@ -397,17 +380,20 @@ def voice_step(i, step, form):
                 )
             else:
                 log(c, "No voice input")
+            before = calls.language(c)
             reply, command = calls.handle(c, text, confidence)
+            if calls.language(c) != before:
+                log(c, "Voice language · " + calls.LOCALES[calls.language(c)])
             if command:
                 if command["action"] == "opt_out":
                     sql("insert or ignore into blocked values(?)", (c["contact"],))
                     c.update(state="Stopped", action="opt_out")
                 c.update(outbox=command, success=reply, voice_commit=True)
                 save(c)
-                return calls.speak(commit(c))
+                return calls.speak(commit(c), lang=calls.language(c))
             if step >= 8 and not c.get("voice_done"):
                 c.update(voice_done=True, state="Human", pending=None)
-                reply = "Please continue with our delivery team in chat. Goodbye."
+                reply = calls.say(c, "human")
         if c.get("voice_done"):
             log(c, "Voice conversation ended")
         chat(c, "agent", reply, "voice")
@@ -418,10 +404,13 @@ def voice_step(i, step, form):
             reply,
             None if c.get("voice_done") else action,
             screening=c.get("screening", False) and not c.get("voice_done"),
+            lang=calls.language(c),
         )
 
 
-def voice_demo():
+def voice_demo(lang="en"):
+    if lang not in calls.LOCALES:
+        raise ValueError()
     # One deliberate operator action, restricted to the verified test destination.
     if env("VOICE") != "1" or not all(
         env(k)
@@ -444,7 +433,7 @@ def voice_demo():
                 "sandbox/ndr",
                 dict(
                     reason_code="CUSTOMER_NOT_REACHABLE",
-                    language="en",
+                    language=lang,
                     customer_name="Relay Demo",
                 ),
                 uuid.uuid4().hex,
@@ -460,6 +449,7 @@ def voice_demo():
             c = create(
                 dict(
                     awb="DEMO-CALL",
+                    language=lang,
                     ndr_id="demo-voice",
                     city="Mumbai",
                     brand="Relay",
@@ -467,7 +457,9 @@ def voice_demo():
                     customer={"phone": env("VOICE_TEST_TO")},
                 )
             )
-        c["demo"] = True
+        if lang not in c["cfg"]["languages"]:
+            raise ValueError()
+        c.update(demo=True, lang=lang, voice_lang=lang)
         c["contact"] = hashlib.sha256(
             ("demo|" + env("VOICE_TEST_TO")).encode()
         ).hexdigest()
@@ -572,10 +564,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send({"ok": True})
         if path == "/voice-preview":
+            lang = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get(
+                "lang", ["en"]
+            )[0]
+            if lang not in calls.LOCALES:
+                raise ValueError()
             return self.send(
                 calls.speak(
-                    calls.opening({"reason": "CUSTOMER_NOT_REACHABLE", "demo": True}),
-                    "/voice-preview",
+                    calls.opening(
+                        dict(reason="CUSTOMER_NOT_REACHABLE", demo=True, lang=lang)
+                    ),
+                    "/voice-preview?lang=" + lang,
+                    lang=lang,
                 ),
                 mime="application/xml",
             )
@@ -622,7 +622,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.send({}, 401)
         if path == "/ops/voice-demo" and post and data.get("confirm") is True:
-            return self.send(voice_demo())
+            return self.send(voice_demo(data.get("lang", "en")))
         if path == "/ops" and not post:
             return self.send(summary())
         if path == "/api/eval/conversations" and post:
@@ -700,7 +700,7 @@ if __name__ == "__main__":
                     brand="Wakefit",
                     reason_code=k,
                     city="Mumbai",
-                    language="en",
+                    language=lang,
                 )
                 for i, k in enumerate(
                     [

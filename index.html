@@ -3,7 +3,7 @@
 *{box-sizing:border-box}body{margin:0;color:#192f32;background:#f4f6f5;font:14px system-ui}header,.line,form{display:flex;align-items:center;gap:12px}header{background:#112f31;color:white;padding:17px 4%;font-size:20px;letter-spacing:-.5px}header span{color:#bdd1ce;font-size:14px;border-left:1px solid #567171;padding-left:15px}.logo{background:#c8fa75;color:#153638;padding:1px 8px;border-radius:9px;font-size:24px}main{width:93%;max-width:1560px;margin:24px auto}.line{justify-content:space-between;flex-wrap:wrap}h1{font-size:26px;letter-spacing:-1px;margin:0}h2{font-size:16px;margin:0}small,.muted{color:#657779;font-size:12px}#stats{display:grid;grid-template-columns:repeat(5,1fr);margin:18px 0;gap:12px}article,section{background:white;border:1px solid #dfe6e4;border-radius:15px;overflow:hidden}article{padding:16px 20px;color:#536967;font-weight:500}article b{display:block;font-size:27px;color:#153738;margin-top:6px;letter-spacing:-1px}article:nth-child(3){background:#d9f8c2}#grid{display:grid;grid-template-columns:31% 43% 1fr;gap:14px;height:calc(100vh - 285px);min-height:510px}section{display:flex;flex-direction:column}.pad,form{padding:16px}.tools{display:flex;gap:6px;margin-top:13px}input,select,button,a{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid #d6e1df;background:white;color:inherit;min-width:0}button,a{cursor:pointer;font-weight:600;text-decoration:none;font-size:13px}input{flex:1;width:100%}button:hover,a:hover{background:#e8f6ea}form button,.dark{background:#145d53;color:white;border:none}form button:hover,.dark:hover{background:#20796c}.scroll{overflow:auto;flex:1}.row{width:100%;text-align:left;border:none;border-top:1px solid #edf0ef;border-radius:0;padding:15px 16px;display:block}.row.active{background:#e4f4ef;box-shadow:inset 4px 0 #15846d}.row div+div{margin-top:7px;font-weight:400}.pill{display:inline-block;border-radius:20px;font-size:11px;padding:4px 9px;color:#755013;background:#fff0ce}.Resolved,.Active,.live{background:#daf6e5;color:#13634e}.Human,.Review,.Stopped{background:#ffe2db;color:#942f28}#thread{padding:18px;background-color:#eff2e9;background-image:radial-gradient(#dce5d9 1px,transparent 1px);background-size:15px 15px}.bubble{width:fit-content;max-width:85%;background:white;margin:8px 0 15px;padding:11px 14px;line-height:1.5;border-radius:3px 15px 15px;box-shadow:0 1px 2px #183e3515;overflow-wrap:anywhere}.bubble.mine{background:#d4f8c7;margin-left:auto;border-radius:15px 3px 15px 15px}.bubble small{display:block;text-align:right;margin-top:6px;font-size:10px}.event{border-left:1px solid #d8e5df;padding:0 0 22px 15px;font-size:13px}.event:before{content:'';display:inline-block;width:8px;height:8px;background:#258d77;border-radius:50%;margin-left:-20px;margin-right:12px}.event small{display:block;margin-top:4px}#error{color:#a02b14}#actions{display:flex;gap:6px;flex-wrap:wrap}.customer header,.customer #dash,.customer aside,.customer #queue,.customer #actions{display:none}.customer main{max-width:540px;margin:0 auto;width:100%}.customer #grid{display:block;height:100dvh}.customer #conversation{height:100%;border-radius:0}.customer #head{background:#075e54;color:white}.customer #head small{color:white}.customer #thread{background-color:#ece7dd}
 @media(max-width:950px){#grid{grid-template-columns:40% 1fr;height:auto}section{height:590px}aside{grid-column:1/-1}#stats{grid-template-columns:repeat(3,1fr)}}@media(max-width:650px){#grid{display:block}section{margin-bottom:10px}#queue{height:320px}#stats{grid-template-columns:1fr 1fr}article{padding:10px}header span{display:none}}
 
-#voiceDemo{background:#164f48;color:white;border:none;padding:11px 16px;margin-left:auto}
+#voiceLang{margin-left:auto}#voiceDemo{background:#164f48;color:white;border:none;padding:11px 16px}
 #voiceDemo:disabled{opacity:.62;cursor:wait}
 #channels{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
 #channels button{padding:6px 10px;font-size:12px;color:#526864;background:#f5f7f6;border:1px solid transparent}
@@ -22,7 +22,7 @@
 @media(max-width:650px){#grid{display:block}#queue{height:375px}#voiceDemo{margin:0}#stats{grid-template-columns:repeat(2,1fr)}article:last-child{grid-column:1/-1}}
 </style>
 <header><b class="logo">↗</b><b>Relay</b><span>Dellivery &nbsp; / &nbsp; Last-mile operations</span></header>
-<dialog id="login" style="border:1px solid #ddd;border-radius:16px;padding:26px;max-width:92vw"><h2>Relay · Operations sign in</h2><p>Enter your private OPS_TOKEN from Render.</p><input id="access" type="password" autocomplete="off" placeholder="Operations access token" aria-label="Operations access token"><p id="authError" role="alert"></p><button class="dark" id="unlock">Sign in</button></dialog><main><div id="dash"><div class="line"><h1>Delivery rescue</h1><button hidden id="voiceDemo">☎  Test interactive call</button><span class="pill live" id="status">Connecting…</span></div><div id="notice" role="status"></div><div id="stats"></div></div><div id="error" role="alert"></div>
+<dialog id="login" style="border:1px solid #ddd;border-radius:16px;padding:26px;max-width:92vw"><h2>Relay · Operations sign in</h2><p>Enter your private OPS_TOKEN from Render.</p><input id="access" type="password" autocomplete="off" placeholder="Operations access token" aria-label="Operations access token"><p id="authError" role="alert"></p><button class="dark" id="unlock">Sign in</button></dialog><main><div id="dash"><div class="line"><h1>Delivery rescue</h1><select hidden id="voiceLang" aria-label="Call language"><option value="en">English</option><option value="hi">हिन्दी · Hindi</option><option value="ta">தமிழ் · Tamil</option></select><button hidden id="voiceDemo">☎  Test interactive call</button><span class="pill live" id="status">Connecting…</span></div><div id="notice" role="status"></div><div id="stats"></div></div><div id="error" role="alert"></div>
 <div id="grid"><section id="queue"><div class="pad"><div class="line"><h2>Shipment queue</h2><small id="count"></small></div>
 <div class="tools"><input id="query" placeholder="Search AWB, city, brand" aria-label="Search"><select id="filter" aria-label="Status"><option value="">All states</option><option>Waiting</option><option>Active</option><option>Confirm</option><option>Human</option><option>Resolved</option><option>Review</option><option>Stopped</option><option>Closed</option></select></div><div id="channels"><button class="chosen" data-mode="all">All</button><button data-mode="voice">Voice</button><button data-mode="desk">Needs help</button><button data-mode="pending">Confirming</button></div></div><div class="scroll" id="rows"></div></section>
 <section id="conversation"><div class="line pad" id="head"><div id="label"></div><div id="actions"></div></div><div class="scroll" id="thread"></div>
@@ -70,6 +70,7 @@ async function refresh(){
  const d=await api('/ops');if(v!==version)return
  $('voiceDemo').hidden=!d.voice_ready
  const demo=d.rows.find(x=>x.demo)
+ $('voiceLang').hidden=!d.voice_ready||!!demo
  if(demo){
  $('voiceDemo').textContent='View test call'
  $('voiceDemo').onclick=()=>{setMode('voice');$('query').value=demo.awb;$('filter').value='';queue();refresh()}
@@ -110,11 +111,13 @@ async function op(action){
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();op('send')}
 $('voiceDemo').onclick=async()=>{
- if(!confirm('Start one interactive test call to the configured number? Twilio transcribes speech. Use fictional details only. Charges may apply.'))return
+ const lang=$('voiceLang').value
+ const language={en:'English',hi:'Hindi',ta:'Tamil'}[lang]
+ if(!confirm('Start one interactive '+language+' test call to the configured number? Twilio transcribes speech. Use fictional details only. Charges may apply.'))return
  $('voiceDemo').disabled=true
- $('notice').textContent='Preparing your call. Say “tomorrow evening”, then say “yes” to confirm. Press 0 for help.'
+ $('notice').textContent='Preparing your call. '+{en:'Try “tomorrow evening”, then “yes”.',hi:'कहें “कल शाम”, फिर “हाँ”।',ta:'“நாளை மாலை” என்று சொல்லி, பிறகு “ஆம்” என்று சொல்லுங்கள்.'}[lang]+' 7 English · 8 हिन्दी · 9 தமிழ்'
  try{
- const result=await api('/ops/voice-demo',{confirm:true})
+ const result=await api('/ops/voice-demo',{confirm:true,lang})
  setMode('voice');$('query').value=result.awb;$('filter').value='';id=result.id
  $('notice').textContent=result.submitted?'Call requested · '+result.awb+' · Watch the transcript below. Press 1 to confirm or 2 to change a proposed slot.':'Call unavailable. Check the timeline for details.'
  await refresh()

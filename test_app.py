@@ -304,3 +304,64 @@ class VoiceFlow(unittest.TestCase):
     def test_voicemail(self):
         self.assertIn("Hangup", self.step(1, "Please leave a message after the beep."))
         self.mock.assert_not_called()
+
+    def test_indic_voice_and_recognition(self):
+        import calls, xml.etree.ElementTree as ET
+
+        for lang, voice, word in [
+            ("hi", "Google.hi-IN-Standard-A", "नमस्ते"),
+            ("ta", "Google.ta-IN-Standard-C", "வணக்கம்"),
+        ]:
+            c, _ = agent.start(fresh(language=lang))
+            xml = ET.fromstring(
+                calls.speak(calls.opening(c), "/next", lang=calls.language(c))
+            )
+            gather = xml.find("Gather")
+            self.assertEqual(gather.get("language"), lang + "-IN")
+            self.assertEqual(gather.find("Say").get("voice"), voice)
+            self.assertIn(word, gather.findtext("Say"))
+
+    def test_hindi_voice(self):
+        self.assertIn("नमस्ते", self.step(1, Digits="8"))
+        self.assertIn("शाम", self.step(2, "कल शाम को आ जाइए"))
+        self.assertIn("सुबह", self.step(3, "परसों सुबह"))
+        self.assertIn("तय हो गया", self.step(4, "हाँ"))
+        self.assertEqual(app.get(self.i)["outcome"]["date"], "2026-12-23")
+        self.mock.assert_called_once()
+
+    def test_tamil_voice(self):
+        self.assertIn("வணக்கம்", self.step(1, "Tamil please"))
+        self.assertIn("மாலையில்", self.step(2, "நாளை மாலை வரவும்"))
+        self.assertIn("காலையில்", self.step(3, "நாளை மறுநாள் காலை"))
+        self.assertIn("உறுதி", self.step(4, "ஆமாம்"))
+        self.assertEqual(app.get(self.i)["outcome"]["date"], "2026-12-23")
+        self.mock.assert_called_once()
+
+    def test_switch_pending(self):
+        self.step(1, "tomorrow morning")
+        self.assertIn("सुबह", self.step(2, "Hindi"))
+        self.assertIn("காலையில்", self.step(3, Digits="9"))
+        self.mock.assert_not_called()
+        self.assertIn("morning", self.step(4, Digits="7"))
+        self.step(5, Digits="1")
+        self.mock.assert_called_once()
+
+    def test_localized_stop_and_rejection(self):
+        self.step(1, "தமிழ்")
+        self.step(2, "நாளை காலை")
+        self.step(3, "இல்லை")
+        self.mock.assert_not_called()
+        self.assertIn("தொடர்பு", self.step(4, "நிறுத்துங்கள்"))
+        self.assertEqual(app.get(self.i)["action"], "opt_out")
+
+    def test_hindi_prepaid(self):
+        self.step(1, "हिंदी")
+        self.assertIn("भुगतान", self.step(2, "ऑनलाइन भुगतान करना है"))
+        self.step(3, "जी हाँ")
+        self.assertEqual(app.get(self.i)["action"], "prepaid")
+
+    def test_tamil_return(self):
+        self.step(1, Digits="9")
+        self.assertIn("திருப்பி", self.step(2, "திருப்பி அனுப்புங்கள்"))
+        self.step(3, "சரி")
+        self.assertEqual(app.get(self.i)["action"], "rto")

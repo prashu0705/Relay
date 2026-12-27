@@ -69,6 +69,12 @@ async function refresh(){
  if(!customer){
  const d=await api('/ops');if(v!==version)return
  $('voiceDemo').hidden=!d.voice_ready
+ const demo=d.rows.find(x=>x.demo)
+ if(demo){
+ $('voiceDemo').textContent='View test call'
+ $('voiceDemo').onclick=()=>{setMode('voice');$('query').value=demo.awb;$('filter').value='';queue();refresh()}
+ $('notice').textContent='Voice test · '+demo.awb+' · '+({Resolved:'Confirmed in the shipment timeline',Stopped:'Opted out',Human:'Assigned to the desk',Review:'Write needs review',Confirm:'Waiting for confirmation',Active:'Conversation started',Waiting:'Check the timeline for connection status'}[demo.state]||demo.state)
+ }
  $('stats').innerHTML=Object.entries(d.metrics).map(([k,n])=>'<article>'+k+'<b>'+esc(n)+'</b></article>').join('')
  $('status').textContent='● '+(d.rows.some(x=>x.live)?(d.rows.every(x=>x.live)?'TMS sandbox':'Mixed demo and sandbox'):'Local simulation')+' · '+d.rows.length+' shipments'
  if(JSON.stringify(data)!==JSON.stringify(d.rows)||displayedCase!==id){data=d.rows;queue()}

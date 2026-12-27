@@ -6,8 +6,11 @@ import xml.etree.ElementTree as ET
 import agent
 
 
-def speak(text, action=None):
+def speak(text, action=None, screening=False):
     root = ET.Element("Response")
+    if screening:
+        ET.SubElement(root, "Say").text = "Relay calling about a delivery."
+        ET.SubElement(root, "Pause", length="6")
     if action:
         gather = ET.SubElement(
             root,
@@ -15,7 +18,7 @@ def speak(text, action=None):
             input="speech dtmf",
             language="en-IN",
             numDigits="1",
-            timeout="6",
+            timeout="12" if screening else "6",
             speechTimeout="2",
             action=action,
             method="POST",
@@ -70,8 +73,34 @@ def handle(c, text, confidence=1):
     if re.search(r"\bstop\b|unsubscribe|opt out|बंद करो|நிறுத்து", s):
         c.update(voice_done=True, pending=None)
         return "We will stop contacting you.", {"action": "opt_out"}
-    if s == "0" or re.search(
-        r"\b(agent|person|human|support|representative|operator)\b", s
+    if re.search(
+        r"person.{0,18}available|name and (?:your )?reason|screening|state your name|record your name|who.s calling|hold (?:on|while)|check if .*available",
+        s,
+    ):
+        c.update(screening=True, pending=None, state="Active")
+        return (
+            "Hello. If you are ready to discuss your delivery, say hello or press one.",
+            None,
+        )
+    if re.search(
+        r"leave (?:a |your )?message|after the (?:beep|tone)|voice ?mail|mailbox", s
+    ):
+        return end("Please check your delivery chat. Thank you.")
+    if c.get("screening"):
+        if s in ("hello", "hi", "yes", "1", "ready", "hello yes", "i'm ready"):
+            c["screening"] = False
+            return opening(c), None
+        if not s:
+            return end("Thank you. You can continue in your delivery chat.")
+        c["screening"] = False
+    if s in ("hello", "hi", "hey", "hello hello", "who is this", "who are you"):
+        return opening(c), None
+    if s == "0" or (
+        confidence >= 0.55
+        and re.search(
+            r"\b(agent|human|support|representative|operator)\b|(?:talk|speak) to (?:a |an |some )?person",
+            s,
+        )
     ):
         return end(
             "I’ll flag this for our delivery team. You can continue in your chat. Goodbye."

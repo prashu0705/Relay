@@ -3,6 +3,8 @@ import os, io, json, datetime, unittest, uuid, concurrent.futures
 os.environ.update(DB=":memory:", ENABLE_EVAL="1", REMINDER_SECONDS="0")
 from unittest.mock import patch
 import app, agent, tms
+
+unittest.addModuleCleanup(app.db.close)
 from email.message import Message
 from urllib.error import HTTPError
 
@@ -287,3 +289,18 @@ class VoiceFlow(unittest.TestCase):
         ready.set()
         with app.locks[self.i]:
             self.assertEqual(app.get(self.i)["state"], "Resolved")
+
+    def test_phone_screening(self):
+        prompt = self.step(1, "I Vil Si ife dis person is D available.")
+        self.assertIn("Pause", prompt)
+        self.assertIn("Gather", prompt)
+        self.assertFalse(app.get(self.i).get("pending"))
+        self.assertIn("tomorrow evening", self.step(2, "Hello"))
+        self.assertIn("Should I", self.step(3, "tomorrow evening"))
+        self.mock.assert_not_called()
+        self.step(4, "yes")
+        self.mock.assert_called_once()
+
+    def test_voicemail(self):
+        self.assertIn("Hangup", self.step(1, "Please leave a message after the beep."))
+        self.mock.assert_not_called()

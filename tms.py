@@ -27,6 +27,7 @@ def request(key, path, data=None, token=None):
             with urllib.request.urlopen(r, timeout=9) as f:
                 return json.loads(f.read() or b"{}")
         except urllib.error.HTTPError as ex:
+            ex.close()
             if ex.code == 429:
                 wait = max(wait, float(ex.headers.get("Retry-After", "5")))
             elif ex.code < 500 and ex.code != 408:

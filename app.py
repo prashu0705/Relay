@@ -414,7 +414,11 @@ def voice_step(i, step, form):
         save(c)
         origin = (env("VOICE_BASE_URL") or env("RENDER_EXTERNAL_URL") or "").rstrip("/")
         action = origin + "/voice/" + c["voice_ticket"] + "/" + str(step + 1)
-        return calls.speak(reply, None if c.get("voice_done") else action)
+        return calls.speak(
+            reply,
+            None if c.get("voice_done") else action,
+            screening=c.get("screening", False) and not c.get("voice_done"),
+        )
 
 
 def voice_demo():

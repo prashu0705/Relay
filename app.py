@@ -66,7 +66,7 @@ def create(e, key="", evaluation=False):
         c, msg = agent.start(e)
         phone = (e.get("customer") or {}).get("phone")
         contact = hashlib.sha256(
-            (key + "|" + str(phone or e["awb"])).encode()
+            (key + "|" + str(e["awb"] if evaluation else phone or e["awb"])).encode()
         ).hexdigest()
         c.update(
             id=uuid.uuid4().hex,
@@ -190,11 +190,16 @@ def operator(i, op, text):
 
 
 def voice(c):
+    number = str(c["phone"]).strip()
+    if re.fullmatch("[6-9][0-9]{9}", number):
+        number = "+91" + number
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
+        raise ValueError("Invalid number")
     sid = env("TWILIO_SID")
     auth = base64.b64encode((sid + ":" + os.environ["TWILIO_TOKEN"]).encode()).decode()
     data = urllib.parse.urlencode(
         dict(
-            To="+91" + str(c["phone"])[-10:],
+            To=number,
             From=os.environ["TWILIO_FROM"],
             Twiml="<Response><Say>Please check your delivery chat to arrange a new delivery. Thank you.</Say></Response>",
         )
@@ -236,11 +241,28 @@ def tick(i):
         save(c)
 
 
+def tenant_key():
+    if env("TMS_KEY"):
+        return env("TMS_KEY")
+    db.execute(
+        "create table if not exists tenant(id integer primary key, api_key text)"
+    )
+    row = db.execute("select api_key from tenant where id=1").fetchone()
+    if row:
+        return row[0]
+    key = tms.request(
+        None, "sandbox/tenants", {"name": "Relay pilot"}, uuid.uuid4().hex
+    )["api_key"]
+    db.execute("insert into tenant values(1,?)", (key,))
+    return key
+
+
 def poll():
     while True:
         try:
-            for e in tms.events(env("TMS_KEY")):
-                create(e, env("TMS_KEY"))
+            key = tenant_key()
+            for e in tms.events(key):
+                create(e, key)
         except Exception:
             print("Poll failed. Retrying next cycle.", flush=True)
         time.sleep(180)
@@ -249,9 +271,45 @@ def poll():
 def worker():
     while True:
         for c in allcases():
-            if c["state"] == "Waiting":
+            if c["state"] == "Waiting" and time.time() - c.get(
+                "reminded", c["created"]
+            ) >= int(env("REMINDER_SECONDS", "1800")):
                 tick(c["id"])
         time.sleep(5)
+
+
+def voice_demo():
+    # One deliberate operator action, restricted to the verified test destination.
+    if env("VOICE") != "1" or not all(
+        env(k)
+        for k in (
+            "VOICE_TEST_TO",
+            "TWILIO_SID",
+            "TWILIO_TOKEN",
+            "TWILIO_FROM",
+            "OPS_TOKEN",
+        )
+    ):
+        raise ValueError()
+    with locks["voice-demo"]:
+        c = create(
+            dict(
+                awb="DEMO-CALL",
+                ndr_id="demo-voice",
+                city="Mumbai",
+                brand="Relay",
+                reason_code="CUSTOMER_NOT_REACHABLE",
+                customer={"phone": env("VOICE_TEST_TO")},
+            )
+        )
+        if c.get("reminded") or blocked(c) or c["state"] != "Waiting":
+            raise ValueError()
+        c["phone"] = env("VOICE_TEST_TO")
+        c["created"] = time.time() - int(env("REMINDER_SECONDS", "1800")) - 1
+        log(c, "Operator authorized test reminder")
+        save(c)
+        tick(c["id"])
+        return {"submitted": bool(get(c["id"]).get("called"))}
 
 
 def summary():
@@ -284,6 +342,9 @@ def summary():
         "Est. / rescue": f"₹{cost/rescued:.2f}" if rescued else "—",
     }
     return dict(
+        voice_ready=bool(
+            env("VOICE") == "1" and env("VOICE_TEST_TO") and env("OPS_TOKEN")
+        ),
         metrics=metrics,
         rows=[
             {
@@ -349,6 +410,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         ):
             return self.send({}, 401)
+        if path == "/ops/voice-demo" and post and data.get("confirm") is True:
+            return self.send(voice_demo())
         if path == "/ops" and not post:
             return self.send(summary())
         if path == "/api/eval/conversations" and post:
@@ -406,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if env("HOST", "127.0.0.1") != "127.0.0.1" and not env("OPS_TOKEN"):
         raise SystemExit("Set OPS_TOKEN")
-    if env("TMS_KEY"):
+    if env("TMS_KEY") or env("SANDBOX_BOOTSTRAP") == "1":
         threading.Thread(target=poll, daemon=True).start()
     else:
         path = env("EVENTS")

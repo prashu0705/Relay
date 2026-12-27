@@ -146,3 +146,26 @@ class Test(unittest.TestCase):
         c, _ = agent.start(fresh(brand="ExampleRestricted"))
         agent.turn(c, "online payment", None)
         self.assertEqual(c["state"], "Human")
+
+    def test_synthetic_phone_reuse(self):
+        with patch("tms.write"):
+            a = app.create(fresh(customer={"phone": "shared"}), "trial", True)
+            app.message(a["id"], "STOP")
+            self.assertFalse(app.message(a["id"], "hello"))
+            b = app.create(fresh(customer={"phone": "shared"}), "trial", True)
+            self.assertTrue(b["messages"])
+
+    def test_voice_demo_once(self):
+        with patch.dict(
+            os.environ,
+            VOICE="1",
+            TWILIO_SID="demo",
+            TWILIO_TOKEN="demo",
+            TWILIO_FROM="test",
+            VOICE_TEST_TO="+910000000000",
+            OPS_TOKEN="test",
+        ), patch("app.voice") as call:
+            self.assertTrue(app.voice_demo()["submitted"])
+            with self.assertRaises(ValueError):
+                app.voice_demo()
+            call.assert_called_once()

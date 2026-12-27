@@ -18,7 +18,13 @@ Alternatively run `EVENTS=/absolute/path/ndr_events.jsonl DB=demo.db python3 app
 
 ## Deployment
 
-Create a new public GitHub repository after unlock. With authenticated GitHub CLI in a committed checkout use `gh repo create dellivery-ndr-rescue --public --source=. --remote=origin --push`. For an extracted archive first run `git init && git add . && git commit -m "Build Relay NDR pilot"`. Never add the pack, credentials or databases. Import render.yaml as a Render Blueprint, review paid instance and disk costs, set TMS_KEY and retrieve the generated OPS_TOKEN privately. Check /health, run the smoke test and submit the origin and repo links. Use one replica and a persistent volume. Alternatively build with `docker build -t relay .` then run `docker run --rm -p 127.0.0.1:8080:8080 -v relaydata:/data -e OPS_TOKEN -e TMS_KEY -e ENABLE_EVAL=1 relay`.
+[Deploy Relay on Render](https://render.com/deploy?repo=https://github.com/prashu0705/Relay). The Blueprint uses free compute with ephemeral SQLite storage. It generates OPS_TOKEN, enables evaluation and provisions a disposable sandbox tenant in the background. Retrieve OPS_TOKEN privately from Environment for desk login. Set TMS_KEY to reuse a specific tenant. Free instances may sleep and lose conversations, opt-outs and pending writes on restart. Use persistent storage for continuous operation. Never enable real customer contact on ephemeral storage.
+
+With a disposable SMOKE_KEY and the deployment origin as APP_URL, run both python3 smoke.py and python3 verify_live.py. The latter checks four additional write types. Evaluation uses per-AWB suppression because sandbox-created shipments reuse the same dummy phone. Regular ingestion suppresses across the tenant by phone.
+
+For one authorized voice trial, privately configure VOICE=1, TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM and VOICE_TEST_TO in international format. Sign into the desk and select Test voice reminder. This simulates the elapsed silence interval on one dedicated case. The button requires confirmation and allows one attempt per database. Twilio acceptance does not guarantee delivery. Keep VOICE disabled until ready.
+
+Alternatively build with `docker build -t relay .` then run `docker run --rm -p 127.0.0.1:8080:8080 -v relaydata:/data -e OPS_TOKEN -e TMS_KEY -e ENABLE_EVAL=1 relay`.
 
 ## Implementation and limits
 

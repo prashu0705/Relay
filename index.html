@@ -4,7 +4,7 @@
 @media(max-width:950px){#grid{grid-template-columns:40% 1fr;height:auto}section{height:590px}aside{grid-column:1/-1}#stats{grid-template-columns:repeat(3,1fr)}}@media(max-width:650px){#grid{display:block}section{margin-bottom:10px}#queue{height:320px}#stats{grid-template-columns:1fr 1fr}article{padding:10px}header span{display:none}}
 </style>
 <header><b class="logo">↗</b><b>Relay</b><span>Dellivery &nbsp; / &nbsp; Last-mile operations</span></header>
-<main><div id="dash"><div class="line"><h1>Delivery rescue</h1><span class="pill live" id="status">Connecting…</span></div><div id="stats"></div></div><div id="error" role="alert"></div>
+<main><div id="dash"><div class="line"><h1>Delivery rescue</h1><button hidden id="voiceDemo">Test voice reminder</button><span class="pill live" id="status">Connecting…</span></div><div id="stats"></div></div><div id="error" role="alert"></div>
 <div id="grid"><section id="queue"><div class="pad"><div class="line"><h2>Shipment queue</h2><small id="count"></small></div>
 <div class="tools"><input id="query" placeholder="Search AWB, city, brand" aria-label="Search"><select id="filter" aria-label="Status"><option value="">All states</option><option>Waiting</option><option>Active</option><option>Confirm</option><option>Human</option><option>Resolved</option><option>Review</option><option>Stopped</option><option>Closed</option></select></div></div><div class="scroll" id="rows"></div></section>
 <section id="conversation"><div class="line pad" id="head"><div id="label"></div><div id="actions"></div></div><div class="scroll" id="thread"></div>
@@ -33,8 +33,9 @@ async function refresh(){
  try{
  if(!customer){
  const d=await api('/ops');if(v!==version)return
+ $('voiceDemo').hidden=!d.voice_ready
  $('stats').innerHTML=Object.entries(d.metrics).map(([k,n])=>'<article>'+k+'<b>'+esc(n)+'</b></article>').join('')
- $('status').textContent='● '+(d.rows.some(x=>x.live)?'TMS connected':'Local simulation')+' · '+d.rows.length+' shipments'
+ $('status').textContent='● '+(d.rows.some(x=>x.live)?(d.rows.every(x=>x.live)?'TMS sandbox':'Mixed demo and sandbox'):'Local simulation')+' · '+d.rows.length+' shipments'
  if(JSON.stringify(data)!==JSON.stringify(d.rows)){data=d.rows;queue()}
  }
  $('conversation').style.visibility=id?'visible':'hidden'
@@ -59,5 +60,9 @@ async function op(action){
  try{await api(customer?'/chat/'+id+'/messages':'/ops/'+id,{op:action,text:$('body').value});$('body').value='';await refresh()}catch(e){$('error').textContent=e.message}finally{busy=false}
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();op('send')}
+$('voiceDemo').onclick=async()=>{
+ if(!confirm('Call the configured test number once now? Twilio charges may apply.'))return
+ try{const r=await api('/ops/voice-demo',{confirm:true});alert(r.submitted?'Twilio accepted the call.':'Check the timeline before taking further action.');refresh()}catch(e){alert('Test unavailable or already attempted. Check settings and timeline.')}
+}
 refresh();setInterval(()=>{if(!busy&&!document.hidden)refresh()},4000)
 </script></html>
